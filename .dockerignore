@@ -1,0 +1,13 @@
+node_modules
+dist
+build
+coverage
+.git
+.github
+.env
+.env.*
+inspiracao
+deploy
+*.log
+.DS_Store
+Thumbs.db
