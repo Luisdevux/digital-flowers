@@ -1,0 +1,257 @@
+import type {
+  PublicGiftLockedDto,
+  PublicGiftUnlockedDto,
+} from '@digital-flowers/domain';
+import type { GiftSceneRenderer, TimelineSnapshot } from '@digital-flowers/engine';
+import { Flower2, Heart, Lock, Music, RotateCcw } from 'lucide-react';
+import { type SubmitEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useParams } from 'react-router-dom';
+import { SceneCanvas } from '../../components/SceneCanvas';
+import { SpotifyEmbed } from '../../components/SpotifyEmbed';
+import { apiClient, ApiClientError, type DynamicCatalog } from '../../core/api-client';
+import { resolveGiftSceneInput } from '../../core/scene-resolver';
+
+export function GiftExperiencePage() {
+  const { shareToken } = useParams<{ shareToken: string }>();
+  const rendererRef = useRef<GiftSceneRenderer | null>(null);
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [catalog, setCatalog] = useState<DynamicCatalog | null>(null);
+  const [lockedGift, setLockedGift] = useState<PublicGiftLockedDto | null>(null);
+  const [unlockedGift, setUnlockedGift] = useState<PublicGiftUnlockedDto | null>(null);
+
+  const [passcode, setPasscode] = useState('');
+  const [unlockError, setUnlockError] = useState<string | null>(null);
+  const [unlocking, setUnlocking] = useState(false);
+
+  const [hasOpenedSeal, setHasOpenedSeal] = useState(false);
+  const [showMusicBar, setShowMusicBar] = useState(true);
+  const [snapshot, setSnapshot] = useState<TimelineSnapshot | null>(null);
+
+  useEffect(() => {
+    if (!shareToken) {
+      setError('Link de presente inválido.');
+      setLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+
+    Promise.all([apiClient.getPublicGift(shareToken), apiClient.fetchCatalog()])
+      .then(([giftData, catalogData]) => {
+        if (cancelled) return;
+        setCatalog(catalogData);
+        if (giftData.locked) {
+          setLockedGift(giftData);
+          setUnlockedGift(null);
+        } else {
+          setUnlockedGift(giftData);
+          setLockedGift(null);
+        }
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        if (err instanceof ApiClientError) {
+          setError(err.status === 404 ? 'Este presente não foi encontrado ou expirou.' : err.message);
+        } else {
+          setError('Não foi possível carregar este presente agora.');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [shareToken]);
+
+  const handleUnlock = async (event: SubmitEvent<HTMLFormElement>): Promise<void> => {
+    event.preventDefault();
+    if (!shareToken) return;
+    setUnlockError(null);
+    setUnlocking(true);
+    try {
+      const result = await apiClient.unlockPublicGift(shareToken, passcode.trim());
+      setUnlockedGift(result);
+      setLockedGift(null);
+      setPasscode('');
+    } catch (err) {
+      if (err instanceof ApiClientError) {
+        setUnlockError(err.message);
+      } else {
+        setUnlockError('Erro ao verificar a resposta secreta.');
+      }
+    } finally {
+      setUnlocking(false);
+    }
+  };
+
+  const sceneInput = useMemo(() => {
+    if (unlockedGift === null || catalog === null) return null;
+    try {
+      return resolveGiftSceneInput(unlockedGift, catalog);
+    } catch {
+      return null;
+    }
+  }, [unlockedGift, catalog]);
+
+  const handleSnapshot = useCallback((next: TimelineSnapshot) => {
+    setSnapshot(next);
+  }, []);
+
+  const handleOpenSeal = (): void => {
+    setHasOpenedSeal(true);
+    rendererRef.current?.triggerSealOpen();
+    rendererRef.current?.play();
+  };
+
+  const handleReplay = (): void => {
+    rendererRef.current?.reset();
+    if (hasOpenedSeal || !sceneInput?.sceneTemplate.stages.includes('sealed')) {
+      rendererRef.current?.triggerSealOpen();
+    }
+    rendererRef.current?.play();
+  };
+
+  if (loading) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-[#050406] text-[#d4bec5]">
+        <Flower2 className="mb-3 h-8 w-8 animate-pulse text-[#e8436d]" />
+        <p className="font-mono text-xs tracking-widest uppercase">Preparando seu presente...</p>
+      </div>
+    );
+  }
+
+  if (error !== null) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-[#050406] px-6 text-center">
+        <Flower2 className="mb-4 h-10 w-10 text-[#6e525c]" />
+        <h1 className="text-3xl text-[#f5ecee]" style={{ fontFamily: 'var(--font-display)' }}>
+          Ops...
+        </h1>
+        <p className="mt-2 max-w-sm text-sm text-[#b89fa7]">{error}</p>
+      </div>
+    );
+  }
+
+  if (lockedGift !== null) {
+    return (
+      <div className="relative flex min-h-screen items-center justify-center bg-[#050406] px-4 py-12">
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_40%,rgba(232,67,109,0.16),transparent_60%)]" />
+        <div className="relative z-10 w-full max-w-md rounded-2xl border border-[#2c2026] bg-[#120c10]/90 p-8 text-center shadow-2xl backdrop-blur-xl">
+          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full border border-[#e8436d]/40 bg-[#e8436d]/10 text-[#ff9bb3]">
+            <Lock className="h-5 w-5" />
+          </div>
+          <h1
+            className="text-3xl font-semibold text-[#f5ecee]"
+            style={{ fontFamily: 'var(--font-display)' }}
+          >
+            {lockedGift.title}
+          </h1>
+          <p className="mt-3 text-sm text-[#d9c5cc]">{lockedGift.promptQuestion}</p>
+
+          <form
+            onSubmit={(e) => {
+              void handleUnlock(e);
+            }}
+            className="mt-6 space-y-4 text-left"
+          >
+            <input
+              type="text"
+              required
+              autoFocus
+              value={passcode}
+              onChange={(e) => {
+                setPasscode(e.target.value);
+              }}
+              placeholder="Digite sua resposta..."
+              className="w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-4 py-3 text-center text-sm text-[#f5ecee] placeholder-[#6b555c] outline-none transition focus:border-[#e8436d]"
+            />
+
+            {unlockError !== null && (
+              <p className="text-center text-xs text-[#ffb3c6]">{unlockError}</p>
+            )}
+
+            <button
+              type="submit"
+              disabled={unlocking}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#e8436d] px-4 py-3 text-sm font-medium text-white transition hover:bg-[#f0567d] disabled:opacity-60"
+            >
+              <Heart className="h-4 w-4" />
+              {unlocking ? 'Abrindo...' : 'Desbloquear Presente'}
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  if (sceneInput === null || unlockedGift === null) {
+    return null;
+  }
+
+  const needsSealTap =
+    sceneInput.sceneTemplate.stages.includes('sealed') &&
+    !hasOpenedSeal &&
+    (snapshot === null || snapshot.stage === 'sealed');
+
+  return (
+    <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-[#040305]">
+      <SceneCanvas
+        sceneInput={sceneInput}
+        playing={true}
+        waitForSealInteraction={true}
+        rendererRef={rendererRef}
+        onSnapshot={handleSnapshot}
+        className="h-full w-full flex-1"
+      />
+
+      {needsSealTap && (
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-end pb-28 sm:pb-24">
+          <button
+            type="button"
+            onClick={handleOpenSeal}
+            className="pointer-events-auto flex items-center gap-2.5 rounded-full border border-[#ff9bb3]/50 bg-[#1a0d14]/85 px-6 py-3 text-sm font-medium text-[#fff0f4] shadow-[0_0_32px_rgba(232,67,109,0.45)] backdrop-blur-md transition hover:scale-105 hover:bg-[#e8436d]"
+          >
+            <Heart className="h-4 w-4 fill-current" />
+            Toque para abrir seu presente
+          </button>
+        </div>
+      )}
+
+      <div className="absolute top-4 right-4 z-20 flex items-center gap-2">
+        {unlockedGift.music !== null && (
+          <button
+            type="button"
+            onClick={() => {
+              setShowMusicBar((prev) => !prev);
+            }}
+            title="Alternar player de música"
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-[#2c2026] bg-[#120c10]/80 text-[#f5ecee] backdrop-blur-md transition hover:border-[#e8436d]"
+          >
+            <Music className="h-4 w-4" />
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={handleReplay}
+          title="Reassistir animação"
+          className="flex h-9 w-9 items-center justify-center rounded-full border border-[#2c2026] bg-[#120c10]/80 text-[#f5ecee] backdrop-blur-md transition hover:border-[#e8436d]"
+        >
+          <RotateCcw className="h-4 w-4" />
+        </button>
+      </div>
+
+      {unlockedGift.music !== null && showMusicBar && (hasOpenedSeal || !sceneInput.sceneTemplate.stages.includes('sealed')) && (
+        <div className="absolute bottom-3 left-1/2 z-20 w-[min(92vw,420px)] -translate-x-1/2">
+          <SpotifyEmbed trackId={unlockedGift.music.trackId} compact={true} />
+        </div>
+      )}
+    </div>
+  );
+}
