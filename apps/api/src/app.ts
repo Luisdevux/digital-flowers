@@ -72,7 +72,7 @@ export async function buildApp({
         frameAncestors: ["'none'"],
         frameSrc: ["'self'", env.SPOTIFY_EMBED_ORIGIN],
         objectSrc: ["'none'"],
-        scriptSrc: ["'self'"],
+        scriptSrc: ["'self'", env.SPOTIFY_EMBED_ORIGIN],
         styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
         fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
         imgSrc: ["'self'", 'data:', 'blob:', 'https:'],

@@ -21,6 +21,7 @@ describe('Health and security headers', () => {
     const csp = res.headers['content-security-policy'];
     expect(typeof csp).toBe('string');
     expect(csp).toContain("default-src 'self'");
+    expect(csp).toContain("script-src 'self' https://open.spotify.com");
     expect(csp).toContain('https://open.spotify.com');
     expect(res.headers['x-content-type-options']).toBe('nosniff');
     expect(res.headers['referrer-policy']).toBe('strict-origin-when-cross-origin');

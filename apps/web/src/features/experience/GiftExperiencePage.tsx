@@ -7,13 +7,14 @@ import { Eye, EyeOff, Flower2, Heart, Lock, Music, RotateCcw } from 'lucide-reac
 import { type SubmitEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { SceneCanvas } from '../../components/SceneCanvas';
-import { SpotifyEmbed } from '../../components/SpotifyEmbed';
+import { SpotifyEmbed, type SpotifyEmbedHandle } from '../../components/SpotifyEmbed';
 import { apiClient, ApiClientError, type DynamicCatalog } from '../../core/api-client';
 import { resolveGiftSceneInput } from '../../core/scene-resolver';
 
 export function GiftExperiencePage() {
   const { shareToken } = useParams<{ shareToken: string }>();
   const rendererRef = useRef<GiftSceneRenderer | null>(null);
+  const spotifyRef = useRef<SpotifyEmbedHandle | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -26,7 +27,7 @@ export function GiftExperiencePage() {
   const [unlockError, setUnlockError] = useState<string | null>(null);
   const [unlocking, setUnlocking] = useState(false);
 
-  const [hasOpenedSeal, setHasOpenedSeal] = useState(false);
+  const [hasOpenedGift, setHasOpenedGift] = useState(false);
   const [showMusicBar, setShowMusicBar] = useState(true);
   const [snapshot, setSnapshot] = useState<TimelineSnapshot | null>(null);
 
@@ -105,18 +106,21 @@ export function GiftExperiencePage() {
     setSnapshot(next);
   }, []);
 
-  const handleOpenSeal = (): void => {
-    setHasOpenedSeal(true);
+  const handleOpenGift = (): void => {
+    setHasOpenedGift(true);
+    // Start Spotify playback synchronously inside the user click gesture for browser autoplay compliance
+    spotifyRef.current?.playFromStart();
     rendererRef.current?.triggerSealOpen();
     rendererRef.current?.play();
   };
 
   const handleReplay = (): void => {
     rendererRef.current?.reset();
-    if (hasOpenedSeal || !sceneInput?.sceneTemplate.stages.includes('sealed')) {
+    if (hasOpenedGift || !sceneInput?.sceneTemplate.stages.includes('sealed')) {
       rendererRef.current?.triggerSealOpen();
     }
     rendererRef.current?.play();
+    spotifyRef.current?.playFromStart();
   };
 
   if (loading) {
@@ -208,28 +212,31 @@ export function GiftExperiencePage() {
     return null;
   }
 
+  const templateHasSeal = sceneInput.sceneTemplate.stages.includes('sealed');
   const needsSealTap =
-    sceneInput.sceneTemplate.stages.includes('sealed') &&
-    !hasOpenedSeal &&
+    templateHasSeal &&
+    !hasOpenedGift &&
     (snapshot === null || snapshot.stage === 'sealed');
+  const needsMusicTap = !templateHasSeal && unlockedGift.music !== null && !hasOpenedGift;
+  const needsOpenTap = needsSealTap || needsMusicTap;
 
   return (
     <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-[#040305]">
       <SceneCanvas
         sceneInput={sceneInput}
-        playing={true}
+        playing={!needsMusicTap}
         waitForSealInteraction={true}
-        showCameraControls={!needsSealTap}
+        showCameraControls={!needsOpenTap}
         rendererRef={rendererRef}
         onSnapshot={handleSnapshot}
         className="h-full w-full flex-1"
       />
 
-      {needsSealTap && (
+      {needsOpenTap && (
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-end pb-28 sm:pb-24">
           <button
             type="button"
-            onClick={handleOpenSeal}
+            onClick={handleOpenGift}
             className="pointer-events-auto flex items-center gap-2.5 rounded-full border border-[#ff9bb3]/50 bg-[#1a0d14]/85 px-6 py-3 text-sm font-medium text-[#fff0f4] shadow-[0_0_32px_rgba(232,67,109,0.45)] backdrop-blur-md transition hover:scale-105 hover:bg-[#e8436d]"
           >
             <Heart className="h-4 w-4 fill-current" />
@@ -261,12 +268,20 @@ export function GiftExperiencePage() {
         </button>
       </div>
 
-      {unlockedGift.music !== null && showMusicBar && (hasOpenedSeal || !sceneInput.sceneTemplate.stages.includes('sealed')) && (
-        <div className="absolute bottom-3 left-1/2 z-20 w-[min(92vw,420px)] -translate-x-1/2">
+      {/* Pre-mounted so Spotify IFrame API is ready BEFORE the user taps open */}
+      {unlockedGift.music !== null && (
+        <div
+          className={`absolute bottom-3 left-1/2 z-20 w-[min(92vw,420px)] -translate-x-1/2 transition-all duration-500 ${
+            showMusicBar && !needsOpenTap
+              ? 'pointer-events-auto translate-y-0 opacity-100'
+              : 'pointer-events-none translate-y-4 opacity-0'
+          }`}
+        >
           <SpotifyEmbed
             trackId={unlockedGift.music.trackId}
             startAtSeconds={unlockedGift.music.startAtSeconds ?? 0}
             compact={true}
+            controllerRef={spotifyRef}
           />
         </div>
       )}

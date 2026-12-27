@@ -144,6 +144,17 @@ const BOUQUET_PRESETS: readonly PresetDef[] = [
     ],
   },
   {
+    label: 'Lírio-Aranha',
+    arrangement: 'dome',
+    paletteSlug: 'velvet-crimson',
+    wrapSlug: 'midnight-layer',
+    ribbonSlug: 'velvet-burgundy',
+    sceneTemplateSlug: 'garden-breeze',
+    items: [
+      { flowerSlug: 'red-spider-lily', quantity: 3, paletteSlug: 'velvet-crimson' },
+    ],
+  },
+  {
     label: 'Sol & Campo',
     arrangement: 'dome',
     paletteSlug: 'sunlit-gold',
