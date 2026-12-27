@@ -33,10 +33,10 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
   };
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#050406] px-4 py-12">
+    <div className="relative flex min-h-[100dvh] items-center justify-center overflow-hidden bg-[#050406] px-4 py-8">
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_30%,rgba(232,67,109,0.16),transparent_55%)]" />
 
-      <div className="relative z-10 w-full max-w-md rounded-2xl border border-[#2c2026] bg-[#120c10]/90 p-8 shadow-2xl backdrop-blur-xl">
+      <div className="relative z-10 w-full max-w-md rounded-2xl border border-[#2c2026] bg-[#120c10]/90 p-6 shadow-2xl backdrop-blur-xl sm:p-8">
         <div className="mb-8 text-center">
           <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full border border-[#e8436d]/40 bg-[#e8436d]/10 text-[#ff9bb3]">
             <Flower2 className="h-6 w-6" />
@@ -72,7 +72,7 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
                 setEmail(e.target.value);
               }}
               placeholder="seu@email.com"
-              className="w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-4 py-2.5 text-sm text-[#f5ecee] placeholder-[#6b555c] outline-none transition focus:border-[#e8436d]"
+              className="w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-4 py-2.5 text-base text-[#f5ecee] placeholder-[#6b555c] outline-none transition focus:border-[#e8436d] sm:text-sm"
             />
           </div>
 
@@ -91,7 +91,7 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
                   setPassword(e.target.value);
                 }}
                 placeholder="••••••••••••"
-                className="w-full rounded-xl border border-[#2c2026] bg-[#0a0709] py-2.5 pr-11 pl-4 text-sm text-[#f5ecee] placeholder-[#6b555c] outline-none transition focus:border-[#e8436d]"
+                className="w-full rounded-xl border border-[#2c2026] bg-[#0a0709] py-2.5 pr-11 pl-4 text-base text-[#f5ecee] placeholder-[#6b555c] outline-none transition focus:border-[#e8436d] sm:text-sm"
               />
               <button
                 type="button"

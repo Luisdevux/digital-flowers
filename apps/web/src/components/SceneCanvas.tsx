@@ -226,7 +226,7 @@ export function SceneCanvas({
           onDoubleClick={(e) => {
             e.stopPropagation();
           }}
-          className="absolute top-3 left-3 z-20 flex items-center gap-1 rounded-full border border-[#2c2026]/90 bg-[#0d090c]/80 p-1 text-[#e8d6dc] shadow-lg backdrop-blur-md"
+          className="absolute top-[max(0.75rem,env(safe-area-inset-top))] left-3 z-20 flex items-center gap-0.5 rounded-full border border-[#2c2026]/90 bg-[#0d090c]/85 p-1 text-[#e8d6dc] shadow-lg backdrop-blur-md sm:gap-1"
         >
           <button
             type="button"
@@ -238,7 +238,7 @@ export function SceneCanvas({
           >
             <Minus className="h-3.5 w-3.5" />
           </button>
-          <span className="min-w-[38px] text-center font-mono text-[10px] tabular-nums text-[#d4bec5]">
+          <span className="hidden min-w-[38px] text-center font-mono text-[10px] tabular-nums text-[#d4bec5] sm:inline-block">
             {zoomPercent}%
           </span>
           <button

@@ -518,7 +518,7 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
 
   if (loading || draft === null || catalog === null) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-[#050406] text-[#d4bec5]">
+      <div className="flex min-h-[100dvh] flex-col items-center justify-center bg-[#050406] text-[#d4bec5]">
         <Flower2 className="mb-3 h-8 w-8 animate-pulse text-[#e8436d]" />
         <p className="font-mono text-xs tracking-widest uppercase">Abrindo a floricultura...</p>
       </div>
@@ -529,10 +529,10 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
     viewportMode === 'fill'
       ? 'h-full w-full'
       : viewportMode === '9:16'
-        ? 'aspect-[9/16] h-[min(78vh,840px)] max-w-full'
+        ? 'aspect-[9/16] h-full max-w-full'
         : viewportMode === '16:9'
-          ? 'aspect-[16/9] w-full max-w-5xl max-h-[78vh]'
-          : 'aspect-square h-[min(76vh,780px)] max-w-full';
+          ? 'aspect-[16/9] w-full max-h-full max-w-5xl'
+          : 'aspect-square h-full max-w-full';
 
   const shareUrl =
     activeShareToken !== null ? `${window.location.origin}/g/${activeShareToken}` : null;
@@ -555,37 +555,37 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
   const activeMusicStart = draft.music?.startAtSeconds ?? 0;
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#050406] text-[#f5ecee]">
+    <div className="flex min-h-[100dvh] w-full flex-col overflow-x-hidden bg-[#050406] text-[#f5ecee]">
       {/* Header */}
-      <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-2 border-b border-[#2c2026] bg-[#0c080b]/95 px-4 py-2.5 backdrop-blur-md sm:px-5">
-        <div className="flex items-center gap-3">
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#e8436d]/40 bg-[#e8436d]/10 text-[#ff9bb3]">
+      <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-[#2c2026] bg-[#0c080b]/95 px-3 py-2 backdrop-blur-md sm:px-5 sm:py-2.5">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#e8436d]/40 bg-[#e8436d]/10 text-[#ff9bb3]">
             <Flower2 className="h-4 w-4" />
           </div>
-          <div>
+          <div className="min-w-0">
             <h1
-              className="text-xl leading-none font-semibold"
+              className="truncate text-lg leading-none font-semibold sm:text-xl"
               style={{ fontFamily: 'var(--font-display)' }}
             >
               Digital Flowers
             </h1>
-            <p className="mt-0.5 font-mono text-[10px] tracking-widest text-[#9f868f] uppercase">
+            <p className="mt-0.5 hidden truncate font-mono text-[10px] tracking-widest text-[#9f868f] uppercase sm:block">
               Ateliê · {user.displayName}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-2">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={() => {
               setPanelCollapsed((prev) => !prev);
             }}
             title={panelCollapsed ? 'Mostrar painel' : 'Expandir palco'}
-            className="hidden items-center gap-1.5 rounded-xl border border-[#2c2026] bg-[#181116] px-2.5 py-1.5 text-xs text-[#d4bec5] transition hover:border-[#e8436d] lg:flex"
+            className="flex items-center gap-1.5 rounded-xl border border-[#2c2026] bg-[#181116] px-2.5 py-1.5 text-xs text-[#d4bec5] transition hover:border-[#e8436d]"
           >
             {panelCollapsed ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-            {panelCollapsed ? 'Painel' : 'Palco amplo'}
+            <span className="hidden sm:inline">{panelCollapsed ? 'Painel' : 'Palco amplo'}</span>
           </button>
           <button
             type="button"
@@ -593,10 +593,11 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
             onClick={() => {
               void handleSave();
             }}
-            className="flex items-center gap-1.5 rounded-xl border border-[#2c2026] bg-[#181116] px-3 py-1.5 text-xs font-medium text-[#f5ecee] transition hover:border-[#e8436d] disabled:opacity-60"
+            title="Salvar"
+            className="flex items-center gap-1.5 rounded-xl border border-[#2c2026] bg-[#181116] px-2.5 py-1.5 text-xs font-medium text-[#f5ecee] transition hover:border-[#e8436d] disabled:opacity-60 sm:px-3"
           >
             <Save className="h-3.5 w-3.5" />
-            Salvar
+            <span className="hidden sm:inline">Salvar</span>
           </button>
           <button
             type="button"
@@ -604,10 +605,10 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
             onClick={() => {
               void handlePublish();
             }}
-            className="flex items-center gap-1.5 rounded-xl bg-[#e8436d] px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-[#f0567d] disabled:opacity-60"
+            className="flex items-center gap-1.5 rounded-xl bg-[#e8436d] px-2.5 py-1.5 text-xs font-medium text-white transition hover:bg-[#f0567d] disabled:opacity-60 sm:px-3.5"
           >
             <Send className="h-3.5 w-3.5" />
-            Publicar
+            <span>Publicar</span>
           </button>
           <button
             type="button"
@@ -623,7 +624,7 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
       </header>
 
       {(error !== null || toast !== null) && (
-        <div className="fixed top-16 right-4 z-40 max-w-sm space-y-2">
+        <div className="fixed top-14 right-3 left-3 z-40 space-y-2 sm:top-16 sm:right-4 sm:left-auto sm:max-w-sm">
           {error !== null && (
             <div className="flex items-center justify-between gap-3 rounded-xl border border-[#e8436d]/50 bg-[#1a0b12]/95 px-4 py-2.5 text-xs text-[#ffb3c6] shadow-xl backdrop-blur-md">
               <span>{error}</span>
@@ -654,7 +655,7 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
       >
         {/* Control Panel */}
         {!panelCollapsed && (
-          <aside className="flex flex-col border-t border-[#2c2026] bg-[#0e090c] lg:h-[calc(100vh-53px)] lg:border-t-0 lg:border-r">
+          <aside className="flex w-full min-w-0 flex-col border-t border-[#2c2026] bg-[#0e090c] lg:h-[calc(100dvh-53px)] lg:border-t-0 lg:border-r">
             <nav className="grid grid-cols-6 border-b border-[#2c2026]">
               {tabs.map((tab) => {
                 const Icon = tab.icon;
@@ -669,14 +670,14 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
                         setLabPreview(null);
                       }
                     }}
-                    className={`flex flex-col items-center gap-1 py-2.5 text-[10px] font-medium transition ${
+                    className={`flex min-w-0 flex-col items-center gap-1 px-0.5 py-2.5 text-[10px] font-medium transition ${
                       active
                         ? 'border-b-2 border-[#e8436d] bg-[#181116] text-[#ff9bb3]'
                         : 'text-[#9f868f] hover:text-[#f5ecee]'
                     }`}
                   >
-                    <Icon className="h-3.5 w-3.5" />
-                    <span className="truncate">{tab.label}</span>
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
+                    <span className="max-w-full truncate">{tab.label}</span>
                   </button>
                 );
               })}
@@ -1048,7 +1049,7 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
                     ))}
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <label className="text-xs text-[#d4bec5]">
                       Frase final
                       <input
@@ -1061,7 +1062,7 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
                             letter: { ...draft.letter, closingLine: e.target.value },
                           });
                         }}
-                        className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
+                        className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-base text-[#f5ecee] sm:text-xs"
                       />
                     </label>
                     <label className="text-xs text-[#d4bec5]">
@@ -1077,7 +1078,7 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
                           });
                         }}
                         placeholder="Seu nome"
-                        className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
+                        className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-base text-[#f5ecee] sm:text-xs"
                       />
                     </label>
                   </div>
@@ -1121,7 +1122,7 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
                     </select>
                   </label>
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <label className="text-xs text-[#d4bec5]">
                       Modo Gráfico
                       <select
@@ -1135,7 +1136,7 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
                             },
                           });
                         }}
-                        className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
+                        className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-base text-[#f5ecee] sm:text-xs"
                       >
                         <option value="ascii-3d">ASCII 3D</option>
                         <option value="particles">Partículas</option>
@@ -1156,7 +1157,7 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
                             },
                           });
                         }}
-                        className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
+                        className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-base text-[#f5ecee] sm:text-xs"
                       >
                         <option value="9:16">9:16 (Reels / Celular)</option>
                         <option value="1:1">1:1 (Quadrado)</option>
@@ -1165,7 +1166,7 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
                     </label>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <label className="text-xs text-[#d4bec5]">
                       Paleta Global
                       <select
@@ -1176,7 +1177,7 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
                             visual: { ...draft.visual, paletteSlug: e.target.value },
                           });
                         }}
-                        className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
+                        className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-base text-[#f5ecee] sm:text-xs"
                       >
                         {palettes.map((pal) => (
                           <option key={pal.slug} value={pal.slug}>
@@ -1195,7 +1196,7 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
                             visual: { ...draft.visual, glyphSetSlug: e.target.value },
                           });
                         }}
-                        className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
+                        className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-base text-[#f5ecee] sm:text-xs"
                       >
                         {glyphSets.map((gs) => (
                           <option key={gs.slug} value={gs.slug}>
@@ -1690,11 +1691,17 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
           </aside>
         )}
 
-        {/* Right Live Preview Stage — generous responsive framing */}
-        <section className="flex min-h-[60vh] flex-col bg-[#070508] lg:h-[calc(100vh-53px)]">
+        {/* Right Live Preview Stage — definite height on mobile so canvas never collapses */}
+        <section
+          className={`flex w-full min-w-0 shrink-0 flex-col bg-[#070508] lg:h-[calc(100dvh-53px)] lg:max-h-none ${
+            panelCollapsed
+              ? 'h-[calc(100dvh-53px)]'
+              : 'h-[58dvh] min-h-[360px] max-h-[580px]'
+          }`}
+        >
           {/* Top viewport pills */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#2c2026]/60 px-4 py-2">
-            <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-[#2c2026]/60 px-2.5 py-1.5 sm:px-4 sm:py-2">
+            <div className="flex items-center gap-0.5 sm:gap-1">
               {(['fill', '9:16', '1:1', '16:9'] as const).map((mode) => (
                 <button
                   key={mode}
@@ -1702,7 +1709,7 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
                   onClick={() => {
                     setViewportMode(mode);
                   }}
-                  className={`rounded-lg px-2.5 py-1 font-mono text-[10px] transition ${
+                  className={`rounded-lg px-2 py-1 font-mono text-[10px] transition sm:px-2.5 ${
                     viewportMode === mode
                       ? 'bg-[#e8436d] text-white'
                       : 'text-[#b89fa7] hover:bg-[#1a1116] hover:text-white'
@@ -1713,7 +1720,7 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
               ))}
             </div>
             <div className="flex items-center gap-2">
-              <span className="hidden font-mono text-[10px] text-[#7f6770] sm:inline">
+              <span className="hidden font-mono text-[10px] text-[#7f6770] xl:inline">
                 Arraste 360° para girar · Scroll para zoom · Clique para pétalas
               </span>
               <button
@@ -1721,18 +1728,18 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
                 onClick={() => {
                   setSimulateSeal((prev) => !prev);
                 }}
-                className={`rounded-lg border px-2.5 py-1 font-mono text-[10px] transition ${
+                className={`rounded-lg border px-2 py-1 font-mono text-[10px] transition sm:px-2.5 ${
                   simulateSeal
                     ? 'border-[#e8436d] bg-[#e8436d]/15 text-[#ffb3c6]'
                     : 'border-[#2c2026] text-[#b89fa7] hover:border-[#e8436d]'
                 }`}
               >
-                {simulateSeal ? 'Simulando lacre' : 'Simular abertura'}
+                {simulateSeal ? 'Simulando' : 'Simular'}
               </button>
             </div>
           </div>
 
-          <div className="relative flex flex-1 items-center justify-center overflow-hidden p-2 sm:p-4">
+          <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden p-1.5 sm:p-4">
             {sceneInput !== null && (
               <div
                 className={`relative overflow-hidden rounded-2xl border border-[#2c2026] shadow-[0_0_80px_rgba(232,67,109,0.12)] ${stageFrameClass}`}
@@ -1761,7 +1768,7 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
           </div>
 
           {/* Bottom Playback & Export Bar */}
-          <div className="flex flex-wrap items-center gap-3 border-t border-[#2c2026]/80 bg-[#0d090c]/95 px-4 py-2.5 backdrop-blur-md">
+          <div className="flex flex-wrap items-center gap-2 border-t border-[#2c2026]/80 bg-[#0d090c]/95 px-2.5 py-2 backdrop-blur-md sm:gap-3 sm:px-4 sm:py-2.5">
             <button
               type="button"
               onClick={() => {
@@ -1783,7 +1790,7 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
               <RotateCcw className="h-3.5 w-3.5" />
             </button>
 
-            <div className="flex min-w-[140px] flex-1 flex-col gap-0.5">
+            <div className="flex min-w-[100px] flex-1 flex-col gap-0.5">
               <input
                 type="range"
                 min={0}
@@ -1795,9 +1802,12 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
                 }}
                 className="w-full accent-[#e8436d]"
               />
-              <div className="flex justify-between font-mono text-[10px] text-[#9f868f]">
+              <div className="flex items-center justify-between gap-2 font-mono text-[10px] whitespace-nowrap text-[#9f868f]">
                 <span className="uppercase">{snapshot?.stage ?? 'sealed'}</span>
-                <span>{snapshot?.glyphCount.toLocaleString('pt-BR') ?? 0} glifos</span>
+                <span className="tabular-nums">
+                  {snapshot?.glyphCount.toLocaleString('pt-BR') ?? 0}
+                  <span className="hidden sm:inline"> glifos</span>
+                </span>
               </div>
             </div>
 
@@ -1807,7 +1817,7 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
               onClick={() => {
                 void handleSnapshotExport();
               }}
-              className="flex items-center gap-1.5 rounded-xl border border-[#2c2026] bg-[#181116] px-3 py-1.5 text-xs text-[#f5ecee] hover:border-[#e8436d] disabled:opacity-50"
+              className="flex shrink-0 items-center gap-1 rounded-xl border border-[#2c2026] bg-[#181116] px-2.5 py-1.5 text-xs text-[#f5ecee] hover:border-[#e8436d] disabled:opacity-50 sm:gap-1.5 sm:px-3"
             >
               <Camera className="h-3.5 w-3.5" />
               PNG
@@ -1818,12 +1828,16 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
               onClick={() => {
                 void handleExportVideo();
               }}
-              className="flex items-center gap-1.5 rounded-xl border border-[#e8436d]/50 bg-[#e8436d]/15 px-3 py-1.5 text-xs font-medium text-[#ffb3c6] hover:bg-[#e8436d]/25 disabled:opacity-50"
+              className="flex shrink-0 items-center gap-1 rounded-xl border border-[#e8436d]/50 bg-[#e8436d]/15 px-2.5 py-1.5 text-xs font-medium text-[#ffb3c6] hover:bg-[#e8436d]/25 disabled:opacity-50 sm:gap-1.5 sm:px-3"
             >
               <Film className="h-3.5 w-3.5" />
-              {exportProgress !== null
-                ? `${Math.round(exportProgress * 100)}%`
-                : 'Exportar Vídeo'}
+              {exportProgress !== null ? (
+                `${Math.round(exportProgress * 100)}%`
+              ) : (
+                <>
+                  <span className="hidden sm:inline">Exportar </span>Vídeo
+                </>
+              )}
             </button>
           </div>
         </section>

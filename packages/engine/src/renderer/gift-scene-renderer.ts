@@ -108,6 +108,7 @@ export class GiftSceneRenderer {
   private tagAnchorWorld = new THREE.Vector3(0.54, -0.84, 0.32);
 
   private subjectCenter = new THREE.Vector3(0, 0, 0);
+  private subjectSize = new THREE.Vector3(1.6, 2.2, 1.6);
   private autoCameraRadius = 4.2;
 
   // Interactive petal burst buffer
@@ -496,6 +497,7 @@ export class GiftSceneRenderer {
     this.bloomPass.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.recomputeAutoCameraRadius();
 
     if (this.asciiPass !== null) {
       const uRes = this.asciiPass.uniforms['uResolution'];
@@ -509,6 +511,16 @@ export class GiftSceneRenderer {
     }
 
     this.recomputeGlyphCount();
+  }
+
+  private recomputeAutoCameraRadius(): void {
+    const aspect = Math.max(0.45, this.camera?.aspect ?? 9 / 16);
+    const vFov = THREE.MathUtils.degToRad(this.camera?.fov ?? 40);
+    const hFov = 2 * Math.atan(Math.tan(vFov * 0.5) * aspect);
+    const distY = (this.subjectSize.y * 0.66) / Math.tan(vFov * 0.5);
+    const horizSpan = Math.max(this.subjectSize.x, this.subjectSize.z) * 0.66;
+    const distX = horizSpan / Math.tan(hFov * 0.5);
+    this.autoCameraRadius = Math.max(3.2, Math.max(distY, distX));
   }
 
   private recomputeGlyphCount(): void {
@@ -752,19 +764,12 @@ export class GiftSceneRenderer {
     const box = new THREE.Box3().setFromObject(botanicalGroup);
     if (box.isEmpty()) {
       this.subjectCenter.set(0, 0, 0);
-      this.autoCameraRadius = 4.6;
+      this.subjectSize.set(1.6, 2.2, 1.6);
     } else {
       box.getCenter(this.subjectCenter);
-      const size = new THREE.Vector3();
-      box.getSize(size);
-      const aspect = Math.max(0.45, this.camera?.aspect ?? 9 / 16);
-      const vFov = THREE.MathUtils.degToRad(this.camera?.fov ?? 40);
-      const hFov = 2 * Math.atan(Math.tan(vFov * 0.5) * aspect);
-      const distY = (size.y * 0.66) / Math.tan(vFov * 0.5);
-      const horizSpan = Math.max(size.x, size.z) * 0.66;
-      const distX = horizSpan / Math.tan(hFov * 0.5);
-      this.autoCameraRadius = Math.max(3.4, Math.max(distY, distX));
+      box.getSize(this.subjectSize);
     }
+    this.recomputeAutoCameraRadius();
 
     const overlayRoot = new THREE.Group();
 

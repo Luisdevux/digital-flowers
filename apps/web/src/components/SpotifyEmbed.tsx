@@ -185,6 +185,14 @@ export function SpotifyEmbed({
               controller.destroy?.();
               return;
             }
+            const iframe = mountNode.querySelector('iframe');
+            if (iframe !== null) {
+              iframe.setAttribute('scrolling', 'no');
+              iframe.style.width = '100%';
+              iframe.style.height = `${height}px`;
+              iframe.style.border = '0';
+              iframe.style.display = 'block';
+            }
             ctrlRef.current = controller;
 
             controller.addListener?.('playback_started', () => {
@@ -247,8 +255,8 @@ export function SpotifyEmbed({
   return (
     <div
       ref={hostRef}
-      style={{ minHeight: height }}
-      className={`overflow-hidden rounded-xl border border-[#2c2026] bg-[#120c10] ${className}`}
+      style={{ minHeight: height, height }}
+      className={`w-full overflow-hidden rounded-xl border border-[#2c2026] bg-[#120c10] [&_iframe]:block [&_iframe]:h-full [&_iframe]:w-full [&_iframe]:border-0 ${className}`}
     />
   );
 }

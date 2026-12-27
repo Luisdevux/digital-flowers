@@ -96,10 +96,7 @@ export function renderSceneOverlay(options: OverlayRenderOptions): void {
     ctx.textBaseline = 'middle';
     ctx.shadowColor = input.visualPalette.aura;
     ctx.shadowBlur = 12;
-    const captionY =
-      snapshot.showClosingLine && snapshot.stage === 'bloomed'
-        ? height * 0.09
-        : height * 0.095;
+    const captionY = Math.max(64, height * 0.105);
     ctx.fillText(captionText, width * 0.5, captionY, width * 0.86);
     ctx.shadowBlur = 0;
   }
@@ -150,10 +147,11 @@ export function renderSceneOverlay(options: OverlayRenderOptions): void {
 
   // Cream letter card sliding up during reading stage
   if (snapshot.stage === 'reading' && snapshot.letterRiseProgress > 0.02) {
-    const cardW = Math.min(width * 0.76, minSide * 0.78);
-    const cardH = Math.min(height * 0.36, minSide * 0.44);
+    const cardW =
+      width < 480 ? width * 0.88 : Math.min(width * 0.76, minSide * 0.78);
+    const cardH = Math.min(height * 0.42, Math.max(180, minSide * 0.52));
     const cardX = (width - cardW) * 0.5;
-    const targetY = input.visual.showLiveCode ? height * 0.25 : height * 0.3;
+    const targetY = input.visual.showLiveCode ? height * 0.22 : height * 0.27;
     const cardY = targetY + (1 - snapshot.letterRiseProgress) * height * 0.14;
 
     ctx.save();
@@ -170,7 +168,7 @@ export function renderSceneOverlay(options: OverlayRenderOptions): void {
     ctx.stroke();
 
     const padding = cardW * 0.08;
-    const fontSize = Math.max(12, Math.round(minSide * 0.032));
+    const fontSize = Math.max(14, Math.round(minSide * 0.038));
     ctx.font = `400 ${fontSize}px Georgia, "Times New Roman", serif`;
     ctx.fillStyle = '#2c2224';
     ctx.textAlign = 'left';
@@ -209,7 +207,7 @@ export function renderSceneOverlay(options: OverlayRenderOptions): void {
   // Optional bottom "Live Code" terminal panel
   if (input.visual.showLiveCode) {
     const codeView = generateLiveCodeView(input, snapshot);
-    const panelH = Math.max(120, height * 0.24);
+    const panelH = Math.min(180, Math.max(96, height * 0.21));
     const panelY = height - panelH;
     const padX = Math.max(14, width * 0.05);
 
@@ -229,13 +227,29 @@ export function renderSceneOverlay(options: OverlayRenderOptions): void {
     const headerFont = Math.max(10, Math.round(minSide * 0.02));
     ctx.font = `500 ${headerFont}px "${input.glyphSet.fontFamily}", ui-monospace, monospace`;
     ctx.textBaseline = 'middle';
+
+    const statusText =
+      width < 440
+        ? `● ${snapshot.stage}`
+        : `● running · ${codeView.statusLine}`;
+    const statusWidth = ctx.measureText(statusText).width;
+    const maxFileWidth = Math.max(60, width - padX * 2 - statusWidth - 14);
+
+    let fileLabel = `ts  ${codeView.fileName}`;
+    if (ctx.measureText(fileLabel).width > maxFileWidth) {
+      while (fileLabel.length > 6 && ctx.measureText(`${fileLabel}…`).width > maxFileWidth) {
+        fileLabel = fileLabel.slice(0, -1);
+      }
+      fileLabel = `${fileLabel}…`;
+    }
+
     ctx.textAlign = 'left';
     ctx.fillStyle = 'rgba(240, 232, 236, 0.78)';
-    ctx.fillText(`ts  ${codeView.fileName}`, padX, panelY + headerFont * 1.15);
+    ctx.fillText(fileLabel, padX, panelY + headerFont * 1.15, maxFileWidth);
 
     ctx.textAlign = 'right';
     ctx.fillStyle = '#4ad48f';
-    ctx.fillText(`● running · ${codeView.statusLine}`, width - padX, panelY + headerFont * 1.15);
+    ctx.fillText(statusText, width - padX, panelY + headerFont * 1.15);
 
     const codeFont = Math.max(9, Math.round(minSide * 0.019));
     ctx.font = `400 ${codeFont}px "${input.glyphSet.fontFamily}", ui-monospace, monospace`;

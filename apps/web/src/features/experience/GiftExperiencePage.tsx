@@ -125,7 +125,7 @@ export function GiftExperiencePage() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-[#050406] text-[#d4bec5]">
+      <div className="flex min-h-[100dvh] flex-col items-center justify-center bg-[#050406] text-[#d4bec5]">
         <Flower2 className="mb-3 h-8 w-8 animate-pulse text-[#e8436d]" />
         <p className="font-mono text-xs tracking-widest uppercase">Preparando seu presente...</p>
       </div>
@@ -134,7 +134,7 @@ export function GiftExperiencePage() {
 
   if (error !== null) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-[#050406] px-6 text-center">
+      <div className="flex min-h-[100dvh] flex-col items-center justify-center bg-[#050406] px-6 text-center">
         <Flower2 className="mb-4 h-10 w-10 text-[#6e525c]" />
         <h1 className="text-3xl text-[#f5ecee]" style={{ fontFamily: 'var(--font-display)' }}>
           Ops...
@@ -146,9 +146,9 @@ export function GiftExperiencePage() {
 
   if (lockedGift !== null) {
     return (
-      <div className="relative flex min-h-screen items-center justify-center bg-[#050406] px-4 py-12">
+      <div className="relative flex min-h-[100dvh] items-center justify-center bg-[#050406] px-4 py-8">
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_40%,rgba(232,67,109,0.16),transparent_60%)]" />
-        <div className="relative z-10 w-full max-w-md rounded-2xl border border-[#2c2026] bg-[#120c10]/90 p-8 text-center shadow-2xl backdrop-blur-xl">
+        <div className="relative z-10 w-full max-w-md rounded-2xl border border-[#2c2026] bg-[#120c10]/90 p-6 text-center shadow-2xl backdrop-blur-xl sm:p-8">
           <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full border border-[#e8436d]/40 bg-[#e8436d]/10 text-[#ff9bb3]">
             <Lock className="h-5 w-5" />
           </div>
@@ -176,7 +176,7 @@ export function GiftExperiencePage() {
                   setPasscode(e.target.value);
                 }}
                 placeholder="Digite sua resposta..."
-                className="w-full rounded-xl border border-[#2c2026] bg-[#0a0709] py-3 pr-11 pl-4 text-center text-sm text-[#f5ecee] placeholder-[#6b555c] outline-none transition focus:border-[#e8436d]"
+                className="w-full rounded-xl border border-[#2c2026] bg-[#0a0709] py-3 pr-11 pl-4 text-center text-base text-[#f5ecee] placeholder-[#6b555c] outline-none transition focus:border-[#e8436d] sm:text-sm"
               />
               <button
                 type="button"
@@ -220,69 +220,81 @@ export function GiftExperiencePage() {
   const needsMusicTap = !templateHasSeal && unlockedGift.music !== null && !hasOpenedGift;
   const needsOpenTap = needsSealTap || needsMusicTap;
 
-  return (
-    <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-[#040305]">
-      <SceneCanvas
-        sceneInput={sceneInput}
-        playing={!needsMusicTap}
-        waitForSealInteraction={true}
-        showCameraControls={!needsOpenTap}
-        rendererRef={rendererRef}
-        onSnapshot={handleSnapshot}
-        className="h-full w-full flex-1"
-      />
+  const musicDockVisible = unlockedGift.music !== null && showMusicBar && !needsOpenTap;
 
-      {needsOpenTap && (
-        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-end pb-28 sm:pb-24">
+  return (
+    <div className="relative flex h-[100dvh] w-full flex-col overflow-hidden bg-[#040305]">
+      <div className="relative min-h-0 w-full flex-1">
+        <SceneCanvas
+          sceneInput={sceneInput}
+          playing={!needsMusicTap}
+          waitForSealInteraction={true}
+          showCameraControls={!needsOpenTap}
+          rendererRef={rendererRef}
+          onSnapshot={handleSnapshot}
+          className="h-full w-full"
+        />
+
+        {needsOpenTap && (
+          <div
+            className={`pointer-events-none absolute inset-0 flex flex-col items-center justify-end px-4 ${
+              sceneInput.visual.showLiveCode
+                ? 'pb-[calc(clamp(96px,21dvh,180px)+1rem)]'
+                : 'pb-[max(2.25rem,calc(env(safe-area-inset-bottom)+1.75rem))]'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={handleOpenGift}
+              className="pointer-events-auto flex max-w-full items-center gap-2.5 rounded-full border border-[#ff9bb3]/50 bg-[#1a0d14]/90 px-6 py-3 text-sm font-medium text-[#fff0f4] shadow-[0_0_32px_rgba(232,67,109,0.45)] backdrop-blur-md transition hover:scale-105 hover:bg-[#e8436d] active:scale-95"
+            >
+              <Heart className="h-4 w-4 shrink-0 fill-current" />
+              <span>Toque para abrir seu presente</span>
+            </button>
+          </div>
+        )}
+
+        <div className="absolute top-[max(0.75rem,env(safe-area-inset-top))] right-3 z-20 flex items-center gap-2">
+          {unlockedGift.music !== null && (
+            <button
+              type="button"
+              onClick={() => {
+                setShowMusicBar((prev) => !prev);
+              }}
+              title="Alternar player de música"
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-[#2c2026] bg-[#120c10]/85 text-[#f5ecee] backdrop-blur-md transition hover:border-[#e8436d]"
+            >
+              <Music className="h-4 w-4" />
+            </button>
+          )}
           <button
             type="button"
-            onClick={handleOpenGift}
-            className="pointer-events-auto flex items-center gap-2.5 rounded-full border border-[#ff9bb3]/50 bg-[#1a0d14]/85 px-6 py-3 text-sm font-medium text-[#fff0f4] shadow-[0_0_32px_rgba(232,67,109,0.45)] backdrop-blur-md transition hover:scale-105 hover:bg-[#e8436d]"
+            onClick={handleReplay}
+            title="Reassistir animação"
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-[#2c2026] bg-[#120c10]/85 text-[#f5ecee] backdrop-blur-md transition hover:border-[#e8436d]"
           >
-            <Heart className="h-4 w-4 fill-current" />
-            Toque para abrir seu presente
+            <RotateCcw className="h-4 w-4" />
           </button>
         </div>
-      )}
-
-      <div className="absolute top-4 right-4 z-20 flex items-center gap-2">
-        {unlockedGift.music !== null && (
-          <button
-            type="button"
-            onClick={() => {
-              setShowMusicBar((prev) => !prev);
-            }}
-            title="Alternar player de música"
-            className="flex h-9 w-9 items-center justify-center rounded-full border border-[#2c2026] bg-[#120c10]/80 text-[#f5ecee] backdrop-blur-md transition hover:border-[#e8436d]"
-          >
-            <Music className="h-4 w-4" />
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={handleReplay}
-          title="Reassistir animação"
-          className="flex h-9 w-9 items-center justify-center rounded-full border border-[#2c2026] bg-[#120c10]/80 text-[#f5ecee] backdrop-blur-md transition hover:border-[#e8436d]"
-        >
-          <RotateCcw className="h-4 w-4" />
-        </button>
       </div>
 
-      {/* Pre-mounted so Spotify IFrame API is ready BEFORE the user taps open */}
+      {/* Pre-mounted so Spotify IFrame API is ready BEFORE tap; becomes a dedicated non-overlapping dock after opening */}
       {unlockedGift.music !== null && (
         <div
-          className={`absolute bottom-3 left-1/2 z-20 w-[min(92vw,420px)] -translate-x-1/2 transition-all duration-500 ${
-            showMusicBar && !needsOpenTap
-              ? 'pointer-events-auto translate-y-0 opacity-100'
-              : 'pointer-events-none translate-y-4 opacity-0'
-          }`}
+          className={
+            musicDockVisible
+              ? 'relative z-20 w-full shrink-0 border-t border-[#2c2026]/80 bg-[#050406]/95 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-md'
+              : 'pointer-events-none fixed right-0 bottom-0 left-0 -z-10 w-full px-3 opacity-0'
+          }
         >
-          <SpotifyEmbed
-            trackId={unlockedGift.music.trackId}
-            startAtSeconds={unlockedGift.music.startAtSeconds ?? 0}
-            compact={true}
-            controllerRef={spotifyRef}
-          />
+          <div className="mx-auto w-full max-w-[440px]">
+            <SpotifyEmbed
+              trackId={unlockedGift.music.trackId}
+              startAtSeconds={unlockedGift.music.startAtSeconds ?? 0}
+              compact={true}
+              controllerRef={spotifyRef}
+            />
+          </div>
         </div>
       )}
     </div>

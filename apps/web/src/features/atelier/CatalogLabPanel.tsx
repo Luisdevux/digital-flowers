@@ -256,7 +256,7 @@ export function CatalogLabPanel({
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <label className="text-xs text-[#d4bec5]">
               Nome
               <input
@@ -268,7 +268,7 @@ export function CatalogLabPanel({
                   if (editingSlug === null) setSlug(toSlug(val));
                 }}
                 placeholder="Ex.: Camélia Rosa"
-                className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
+                className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-base text-[#f5ecee] sm:text-xs"
               />
             </label>
             <label className="text-xs text-[#d4bec5]">
@@ -281,7 +281,7 @@ export function CatalogLabPanel({
                   setSlug(toSlug(e.target.value));
                 }}
                 placeholder="camelia-rosa"
-                className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 font-mono text-xs text-[#f5ecee] disabled:opacity-50"
+                className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 font-mono text-base text-[#f5ecee] disabled:opacity-50 sm:text-xs"
               />
             </label>
             <label className="text-xs text-[#d4bec5]">
@@ -293,7 +293,7 @@ export function CatalogLabPanel({
                   setBotanicalName(e.target.value);
                 }}
                 placeholder="Camellia japonica"
-                className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs italic text-[#f5ecee]"
+                className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-base italic text-[#f5ecee] sm:text-xs"
               />
             </label>
             <label className="text-xs text-[#d4bec5]">
@@ -304,7 +304,7 @@ export function CatalogLabPanel({
                   setPaletteSlug(e.target.value);
                   emitLivePreview(geometry, e.target.value);
                 }}
-                className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-2.5 py-2 text-xs text-[#f5ecee]"
+                className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-2.5 py-2 text-base text-[#f5ecee] sm:text-xs"
               >
                 {palettes.map((pal) => (
                   <option key={pal.slug} value={pal.slug}>
@@ -502,7 +502,7 @@ export function CatalogLabPanel({
           <h2 className="font-mono text-[11px] tracking-widest text-[#b89fa7] uppercase">
             Nova Paleta de Cores
           </h2>
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <label className="text-xs text-[#d4bec5]">
               Nome
               <input
@@ -514,7 +514,7 @@ export function CatalogLabPanel({
                   setPalSlug(toSlug(val));
                 }}
                 placeholder="Ex.: Aurora Boreal"
-                className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
+                className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-base text-[#f5ecee] sm:text-xs"
               />
             </label>
             <label className="text-xs text-[#d4bec5]">
@@ -526,7 +526,7 @@ export function CatalogLabPanel({
                   setPalSlug(toSlug(e.target.value));
                 }}
                 placeholder="aurora-boreal"
-                className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 font-mono text-xs text-[#f5ecee]"
+                className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 font-mono text-base text-[#f5ecee] sm:text-xs"
               />
             </label>
           </div>
