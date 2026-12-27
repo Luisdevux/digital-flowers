@@ -219,6 +219,7 @@ export function GiftExperiencePage() {
         sceneInput={sceneInput}
         playing={true}
         waitForSealInteraction={true}
+        showCameraControls={!needsSealTap}
         rendererRef={rendererRef}
         onSnapshot={handleSnapshot}
         className="h-full w-full flex-1"

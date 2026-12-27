@@ -91,6 +91,7 @@ interface PresetDef {
   readonly paletteSlug: string;
   readonly wrapSlug: string;
   readonly ribbonSlug: string;
+  readonly sceneTemplateSlug?: string;
   readonly items: ReadonlyArray<{ flowerSlug: string; quantity: number; paletteSlug: string }>;
 }
 
@@ -101,9 +102,45 @@ const BOUQUET_PRESETS: readonly PresetDef[] = [
     paletteSlug: 'velvet-crimson',
     wrapSlug: 'translucent-veil',
     ribbonSlug: 'cream-satin',
+    sceneTemplateSlug: 'bouquet-with-letter',
     items: [
       { flowerSlug: 'classic-rose', quantity: 7, paletteSlug: 'velvet-crimson' },
       { flowerSlug: 'blush-peony', quantity: 2, paletteSlug: 'blush-pink' },
+    ],
+  },
+  {
+    label: 'Lírios & Rosas + Morpho',
+    arrangement: 'spiral-classic',
+    paletteSlug: 'blush-pink',
+    wrapSlug: 'translucent-veil',
+    ribbonSlug: 'cream-satin',
+    sceneTemplateSlug: 'cinema-close-up',
+    items: [
+      { flowerSlug: 'stargazer-lily', quantity: 3, paletteSlug: 'blush-pink' },
+      { flowerSlug: 'classic-rose', quantity: 5, paletteSlug: 'velvet-crimson' },
+    ],
+  },
+  {
+    label: 'Buquê das Borboletas',
+    arrangement: 'dome',
+    paletteSlug: 'sunlit-gold',
+    wrapSlug: 'kraft-artisan',
+    ribbonSlug: 'cream-satin',
+    sceneTemplateSlug: 'butterfly-bouquet',
+    items: [
+      { flowerSlug: 'blush-peony', quantity: 4, paletteSlug: 'moonlight-white' },
+      { flowerSlug: 'classic-rose', quantity: 5, paletteSlug: 'sunlit-gold' },
+    ],
+  },
+  {
+    label: 'Jardim de Lírios',
+    arrangement: 'dome',
+    paletteSlug: 'blush-pink',
+    wrapSlug: 'minimal-sleeve',
+    ribbonSlug: 'linen-twine',
+    sceneTemplateSlug: 'garden-breeze',
+    items: [
+      { flowerSlug: 'stargazer-lily', quantity: 5, paletteSlug: 'blush-pink' },
     ],
   },
   {
@@ -112,6 +149,7 @@ const BOUQUET_PRESETS: readonly PresetDef[] = [
     paletteSlug: 'sunlit-gold',
     wrapSlug: 'kraft-artisan',
     ribbonSlug: 'linen-twine',
+    sceneTemplateSlug: 'bouquet-showcase',
     items: [
       { flowerSlug: 'golden-sunflower', quantity: 3, paletteSlug: 'sunlit-gold' },
       { flowerSlug: 'meadow-daisy', quantity: 6, paletteSlug: 'moonlight-white' },
@@ -123,20 +161,10 @@ const BOUQUET_PRESETS: readonly PresetDef[] = [
     paletteSlug: 'blush-pink',
     wrapSlug: 'translucent-veil',
     ribbonSlug: 'cream-satin',
+    sceneTemplateSlug: 'bouquet-showcase',
     items: [
       { flowerSlug: 'blush-peony', quantity: 4, paletteSlug: 'blush-pink' },
       { flowerSlug: 'sakura-branch', quantity: 2, paletteSlug: 'moonlight-white' },
-    ],
-  },
-  {
-    label: 'Lavanda & Luar',
-    arrangement: 'spiral-classic',
-    paletteSlug: 'lavender-dusk',
-    wrapSlug: 'midnight-layer',
-    ribbonSlug: 'velvet-burgundy',
-    items: [
-      { flowerSlug: 'moon-orchid', quantity: 3, paletteSlug: 'moonlight-white' },
-      { flowerSlug: 'provence-lavender', quantity: 4, paletteSlug: 'lavender-dusk' },
     ],
   },
 ];
@@ -269,6 +297,11 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
     if (validItems.length === 0) return;
     setDraft({
       ...draft,
+      sceneTemplateSlug:
+        preset.sceneTemplateSlug !== undefined &&
+        sceneTemplates.some((tpl) => tpl.slug === preset.sceneTemplateSlug)
+          ? preset.sceneTemplateSlug
+          : draft.sceneTemplateSlug,
       bouquet: {
         ...draft.bouquet,
         items: validItems.map((it) => ({ ...it, scale: 1 })),
@@ -1670,7 +1703,7 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
             </div>
             <div className="flex items-center gap-2">
               <span className="hidden font-mono text-[10px] text-[#7f6770] sm:inline">
-                clique na tela para soltar pétalas · arraste para girar
+                Arraste 360° para girar · Scroll para zoom · Clique para pétalas
               </span>
               <button
                 type="button"
