@@ -55,7 +55,7 @@ jobs:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     outputs:
-      image_tag: ${{ steps.meta.outputs.image_tag }}
+      short_sha: ${{ steps.meta.outputs.short_sha }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -78,7 +78,7 @@ jobs:
           IMAGE_NAME="${{ secrets.DOCKERHUB_USER }}/digital-flowers"
           SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-8)
           echo "tags=${IMAGE_NAME}:latest,${IMAGE_NAME}:${SHORT_SHA}" >> "$GITHUB_OUTPUT"
-          echo "image_tag=${IMAGE_NAME}:${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "short_sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
 
       - name: Build and push Docker image (ARM64)
         uses: docker/build-push-action@v6
@@ -103,8 +103,15 @@ jobs:
           username: ${{ secrets.SSH_USER }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           script: |
-            echo "Atualizando deployment digital-flowers para ${{ needs.build-and-push.outputs.image_tag }}..."
-            sudo k3s kubectl set image deployment/digital-flowers digital-flowers="${{ needs.build-and-push.outputs.image_tag }}" -n digital-flowers-prod
+            set -euo pipefail
+            SHORT_SHA="${{ needs.build-and-push.outputs.short_sha }}"
+            if [ -z "${SHORT_SHA}" ]; then
+              echo "Erro: short_sha vazio no job de deploy."
+              exit 1
+            fi
+            IMAGE_TAG="docker.io/${{ secrets.DOCKERHUB_USER }}/digital-flowers:${SHORT_SHA}"
+            echo "Atualizando deployment digital-flowers para ${IMAGE_TAG}..."
+            sudo k3s kubectl set image deployment/digital-flowers digital-flowers="${IMAGE_TAG}" -n digital-flowers-prod
             sudo k3s kubectl rollout restart deployment/digital-flowers -n digital-flowers-prod
             sudo k3s kubectl rollout status deployment/digital-flowers -n digital-flowers-prod --timeout=180s
             sudo k3s kubectl get pods -n digital-flowers-prod -l app=digital-flowers
