@@ -1,0 +1,30 @@
+{
+  "name": "digital-flowers",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspace=@digital-flowers/domain && npm run build --workspace=@digital-flowers/engine && npm run build --workspace=@digital-flowers/api && npm run build --workspace=@digital-flowers/web",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "eslint \"packages/*/src/**/*.ts\" \"packages/*/tests/**/*.ts\" \"apps/*/src/**/*.{ts,tsx}\" \"apps/*/tests/**/*.{ts,tsx}\"",
+    "test": "npm run test --workspaces --if-present",
+    "dev:api": "npm run dev --workspace=@digital-flowers/api",
+    "dev:web": "npm run dev --workspace=@digital-flowers/web",
+    "seed:api": "npm run seed --workspace=@digital-flowers/api",
+    "bootstrap:admin": "npm run bootstrap:admin --workspace=@digital-flowers/api"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.25.0",
+    "eslint": "^9.25.0",
+    "globals": "^16.0.0",
+    "typescript": "^5.8.3",
+    "typescript-eslint": "^8.31.0",
+    "vitest": "^5.1.2"
+  }
+}
