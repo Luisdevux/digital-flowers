@@ -60,7 +60,7 @@ COPY --from=builder --chown=dfapp:nodejs /app/apps/api/dist ./apps/api/dist
 COPY --from=builder --chown=dfapp:nodejs /app/apps/web/dist ./apps/web/dist
 
 # Build-time smoke check: fail fast if any runtime dependency is missing from the final image
-RUN node -e "Promise.all([import('mongodb'), import('fastify'), import('@fastify/static'), import('@fastify/helmet'), import('@fastify/cors'), import('@fastify/cookie'), import('@fastify/rate-limit'), import('argon2'), import('zod'), import('@digital-flowers/domain')]).then(() => console.log('RUNTIME_IMPORTS_OK'))"
+RUN cd /app/apps/api && node -e "Promise.all([import('./dist/app.js'), import('mongodb'), import('fastify'), import('@fastify/static'), import('argon2'), import('zod'), import('@digital-flowers/domain')]).then(() => console.log('RUNTIME_IMPORTS_OK'))"
 
 USER dfapp
 
