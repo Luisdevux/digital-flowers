@@ -71,8 +71,8 @@ describe('@digital-flowers/domain', () => {
   });
 
   describe('Default catalog dataset', () => {
-    it('validates all 12 parametric flower species with unique slugs', () => {
-      expect(DEFAULT_FLOWERS).toHaveLength(12);
+    it('validates all 13 parametric flower species with unique slugs', () => {
+      expect(DEFAULT_FLOWERS).toHaveLength(13);
       const slugs = new Set<string>();
       for (const flower of DEFAULT_FLOWERS) {
         const result = FlowerSpeciesSchema.safeParse(flower);

@@ -336,6 +336,12 @@ function buildHeadGeometry(
 
   // Detect botanical archetypes strictly from parametric FlowerGeometrySpec (zero hardcoded slugs)
   const isSingleSpathe = layers === 1 && petals === 1;
+  const isSpiderLily =
+    layers === 1 &&
+    petals >= 5 &&
+    spec.centerStyle === 'stamens' &&
+    spec.radialHarmonic >= 10 &&
+    spread >= 1.2;
   const isRadialRay = spec.centerStyle === 'button' && petals >= 12;
   const isCuppedGoblet = spec.cupCurvature >= 1.4 && layers <= 3 && petals <= 4;
   const isOrchid = spec.centerStyle === 'trumpets' && petals >= 4;
@@ -450,6 +456,130 @@ function buildHeadGeometry(
       }
     }
     addCalyxSepals(builder, palette, transform, 7, discRadius * 0.72, 0.26 * spread);
+    return;
+  }
+
+  if (isSpiderLily) {
+    // Red Spider Lily (Lycoris radiata): umbel crown of 5 florets with slender ruffled recurved
+    // ribbon petals & dramatic long sweeping spider-leg stamens tipped with golden pollen!
+    const midRgb = hexToRgb(palette.mid);
+    const outerRgb = hexToRgb(palette.outer);
+    const scarletCore = lerpRgb(coreRgb, [0.82, 0.04, 0.14], 0.65);
+    const scarletBright = lerpRgb(outerRgb, [1.0, 0.18, 0.24], 0.62);
+    const goldAnther: RgbColor = [1.0, 0.84, 0.22];
+
+    // Compact green-crimson bract collar at top of the bare scape
+    addCalyxSepals(builder, palette, transform, 5, 0.05, 0.24);
+
+    const floretCount = 5;
+    for (let f = 0; f < floretCount; f += 1) {
+      const fAngle = (f / floretCount) * Math.PI * 2 + 0.15;
+      const cosF = Math.cos(fAngle);
+      const sinF = Math.sin(fAngle);
+      // Outward/slightly-upward local basis for each floret radiating from the umbel center
+      const ox = cosF * 0.14;
+      const oy = 0.04;
+      const oz = sinF * 0.14;
+
+      // Local-to-head transform rotating floret axis outward by ~55 degrees from vertical
+      const tiltOut = 0.92;
+      const cosT = Math.cos(tiltOut);
+      const sinT = Math.sin(tiltOut);
+      const floretTransform = (lx: number, ly: number, lz: number): [number, number, number] => {
+        // Tilt local +Y outward along local +X
+        const tx = lx * cosT + ly * sinT;
+        const ty = -lx * sinT + ly * cosT;
+        const tz = lz;
+        // Rotate around global Y by floret azimuth
+        const rx = tx * cosF - tz * sinF;
+        const rz = tx * sinF + tz * cosF;
+        return transform(ox + rx, oy + ty, oz + rz);
+      };
+
+      // Small tubular floral base connecting floret to the umbel hub
+      const hubPts: THREE.Vector3[] = [];
+      const hubRadii: number[] = [];
+      for (let s = 0; s <= 3; s += 1) {
+        const u = s / 3;
+        const [wx, wy, wz] = floretTransform(0, -0.1 + u * 0.16, 0);
+        hubPts.push(new THREE.Vector3(wx, wy, wz));
+        hubRadii.push((0.02 + u * 0.012) * headScale);
+      }
+      builder.addTaperedTube(hubPts, hubRadii, 5, (t) => lerpRgb(shadowRgb, scarletCore, t));
+
+      // 6 slender, wavy/ruffled ribbon tepals curling dramatically backward!
+      for (let p = 0; p < 6; p += 1) {
+        const pAngle = (p / 6) * Math.PI * 2 + f * 0.25;
+        const cosP = Math.cos(pAngle);
+        const sinP = Math.sin(pAngle);
+        const pLen = 0.44 * spread;
+        const pWidth = 0.088 * spread;
+        const pSeed = rng() * 100;
+
+        builder.addSurfaceGrid(12, 4, (u, sv) => {
+          const v = sv * 2 - 1;
+          // Slender lance-ribbon profile tapering gracefully to a sharp tip
+          const widthEnv = Math.sin(Math.pow(Math.max(0.02, u), 0.52) * Math.PI);
+          const ruffleWave = Math.sin(u * Math.PI * 8 + pSeed) * 0.032 * spread * u;
+          const across = v * pWidth * 0.5 * Math.max(0.08, widthEnv);
+
+          // Strong backward hook curl like iconic Lycoris radiata ribbons!
+          const reach = (0.04 + u * 0.92 - Math.pow(u, 2.2) * 0.62) * pLen;
+          const dropY = (Math.sin(u * Math.PI * 0.68) * 0.22 - Math.pow(u, 1.85) * 0.58) * pLen;
+          const lx = reach * cosP - (across + ruffleWave * 0.5) * sinP;
+          const lz = reach * sinP + (across + ruffleWave * 0.5) * cosP;
+          const ly = dropY + ruffleWave * v * 0.85;
+
+          const [wx, wy, wz] = floretTransform(lx, ly, lz);
+          const col = lerpRgb(
+            scarletCore,
+            lerpRgb(midRgb, scarletBright, 0.72),
+            clamp01(0.18 + u * 0.78 + Math.abs(v) * 0.14),
+          );
+          return { x: wx, y: wy, z: wz, r: col[0], g: col[1], b: col[2] };
+        });
+      }
+
+      // 6 extra-long graceful sweeping crimson spider-leg stamens + golden pollen anthers!
+      for (let s = 0; s < 6; s += 1) {
+        const sAngle = (s / 6) * Math.PI * 2 + 0.26 + f * 0.22;
+        const cosS = Math.cos(sAngle);
+        const sinS = Math.sin(sAngle);
+        const sLen = (0.76 + (s % 2) * 0.12) * spread;
+        const pts: THREE.Vector3[] = [];
+        const radii: number[] = [];
+
+        for (let k = 0; k <= 9; k += 1) {
+          const u = k / 9;
+          const r = 0.03 + Math.pow(u, 0.92) * sLen * 0.76;
+          // Swoops outward gracefully then curls gently UP at the golden anther tip!
+          const y = u * sLen * 0.56 - Math.sin(u * Math.PI) * 0.08 * spread + Math.pow(u, 2.4) * 0.22 * spread;
+          const [wx, wy, wz] = floretTransform(cosS * r, y, sinS * r);
+          pts.push(new THREE.Vector3(wx, wy, wz));
+          radii.push((0.014 * (1 - u * 0.35)) * headScale);
+        }
+
+        builder.addTaperedTube(pts, radii, 4, (t) =>
+          lerpRgb(scarletCore, scarletBright, clamp01(0.25 + t * 0.75)),
+        );
+
+        const tip = pts[pts.length - 1];
+        if (tip) {
+          builder.addSphere(
+            tip.x,
+            tip.y,
+            tip.z,
+            0.028 * headScale,
+            0.022 * headScale,
+            0.022 * headScale,
+            5,
+            6,
+            () => goldAnther,
+          );
+        }
+      }
+    }
+
     return;
   }
 

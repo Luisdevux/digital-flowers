@@ -314,6 +314,32 @@ export const DEFAULT_FLOWERS: readonly FlowerSpecies[] = [
     active: true,
     schemaVersion: 1,
   },
+  {
+    slug: 'red-spider-lily',
+    displayName: 'Lírio-Aranha Vermelho',
+    botanicalName: 'Lycoris radiata',
+    meaning: 'Paixão intensa, memórias inesquecíveis e reencontro destinado.',
+    geometrySpec: {
+      petalLayers: 1,
+      petalsPerLayer: 6,
+      radialHarmonic: 11,
+      cupCurvature: 0.2,
+      spiralTwist: 0.75,
+      bloomSpread: 1.45,
+      centerStyle: 'stamens',
+      centerRadiusRatio: 0.36,
+      stemCurvature: 0.08,
+      stemHeight: 1.85,
+      leafPairs: 0,
+      leafShape: 'lanceolate',
+      hasThorns: false,
+      headCount: 1,
+    },
+    defaultPaletteSlugs: ['velvet-crimson', 'blush-pink', 'moonlight-white'],
+    tags: ['dramatic', 'poetic', 'bouquet'],
+    active: true,
+    schemaVersion: 1,
+  },
 ];
 
 export const DEFAULT_CATALOG_ASSETS: readonly CatalogAsset[] = [
