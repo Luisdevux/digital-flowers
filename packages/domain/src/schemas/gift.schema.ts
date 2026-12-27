@@ -69,6 +69,7 @@ export const GiftMusicSchema = z
     title: safeShortTextSchema(160),
     artist: safeShortTextSchema(160),
     albumArtUrl: safeHttpsUrlSchema.optional(),
+    startAtSeconds: z.number().int().min(0).max(3600).optional(),
   })
   .strict();
 

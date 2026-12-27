@@ -6,6 +6,7 @@ import {
   DEFAULT_CATALOG_ASSETS,
   DEFAULT_FLOWERS,
   FlowerSpeciesSchema,
+  GiftMusicSchema,
   hasUnsafeMongoKey,
   spotifyTrackIdSchema,
 } from '../src/index.js';
@@ -51,6 +52,21 @@ describe('@digital-flowers/domain', () => {
       );
       expect(spotifyTrackIdSchema.safeParse('short').success).toBe(false);
       expect(spotifyTrackIdSchema.safeParse('4uLU6hMCjMI75M1A2tKUQ!').success).toBe(false);
+    });
+
+    it('validates optional Spotify startAtSeconds bounds', () => {
+      const base = {
+        provider: 'spotify' as const,
+        trackId: '4uLU6hMCjMI75M1A2tKUQC',
+        title: 'Track',
+        artist: 'Artist',
+      };
+      expect(GiftMusicSchema.safeParse({ ...base, startAtSeconds: 0 }).success).toBe(true);
+      expect(GiftMusicSchema.safeParse({ ...base, startAtSeconds: 95 }).success).toBe(true);
+      expect(GiftMusicSchema.safeParse({ ...base, startAtSeconds: 3600 }).success).toBe(true);
+      expect(GiftMusicSchema.safeParse({ ...base, startAtSeconds: -1 }).success).toBe(false);
+      expect(GiftMusicSchema.safeParse({ ...base, startAtSeconds: 3601 }).success).toBe(false);
+      expect(GiftMusicSchema.safeParse({ ...base, startAtSeconds: 12.5 }).success).toBe(false);
     });
   });
 

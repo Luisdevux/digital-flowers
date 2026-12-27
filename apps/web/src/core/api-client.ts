@@ -1,11 +1,14 @@
 import type {
   CatalogAsset,
+  CreateCatalogAssetInput,
+  CreateFlowerSpeciesInput,
   CreateGiftInput,
   FlowerSpecies,
   GiftMusic,
   GiftResponseDto,
   PublicGiftLockedDto,
   PublicGiftUnlockedDto,
+  UpdateFlowerSpeciesInput,
   UpdateGiftInput,
   UserPublicDto,
 } from '@digital-flowers/domain';
@@ -139,6 +142,21 @@ export const apiClient = {
       flowers: flowersRes.items,
       assets: assetsRes.items,
     };
+  },
+
+  async createFlower(input: CreateFlowerSpeciesInput): Promise<FlowerSpecies> {
+    return request<FlowerSpecies>('/api/v1/catalog/flowers', { method: 'POST', body: input });
+  },
+
+  async updateFlower(slug: string, input: UpdateFlowerSpeciesInput): Promise<FlowerSpecies> {
+    return request<FlowerSpecies>(`/api/v1/catalog/flowers/${encodeURIComponent(slug)}`, {
+      method: 'PUT',
+      body: input,
+    });
+  },
+
+  async createAsset(input: CreateCatalogAssetInput): Promise<CatalogAsset> {
+    return request<CatalogAsset>('/api/v1/catalog/assets', { method: 'POST', body: input });
   },
 
   async listGifts(): Promise<GiftResponseDto[]> {

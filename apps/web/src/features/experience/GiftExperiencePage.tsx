@@ -3,7 +3,7 @@ import type {
   PublicGiftUnlockedDto,
 } from '@digital-flowers/domain';
 import type { GiftSceneRenderer, TimelineSnapshot } from '@digital-flowers/engine';
-import { Flower2, Heart, Lock, Music, RotateCcw } from 'lucide-react';
+import { Eye, EyeOff, Flower2, Heart, Lock, Music, RotateCcw } from 'lucide-react';
 import { type SubmitEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { SceneCanvas } from '../../components/SceneCanvas';
@@ -22,6 +22,7 @@ export function GiftExperiencePage() {
   const [unlockedGift, setUnlockedGift] = useState<PublicGiftUnlockedDto | null>(null);
 
   const [passcode, setPasscode] = useState('');
+  const [showPasscode, setShowPasscode] = useState(false);
   const [unlockError, setUnlockError] = useState<string | null>(null);
   const [unlocking, setUnlocking] = useState(false);
 
@@ -161,17 +162,29 @@ export function GiftExperiencePage() {
             }}
             className="mt-6 space-y-4 text-left"
           >
-            <input
-              type="text"
-              required
-              autoFocus
-              value={passcode}
-              onChange={(e) => {
-                setPasscode(e.target.value);
-              }}
-              placeholder="Digite sua resposta..."
-              className="w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-4 py-3 text-center text-sm text-[#f5ecee] placeholder-[#6b555c] outline-none transition focus:border-[#e8436d]"
-            />
+            <div className="relative">
+              <input
+                type={showPasscode ? 'text' : 'password'}
+                required
+                autoFocus
+                value={passcode}
+                onChange={(e) => {
+                  setPasscode(e.target.value);
+                }}
+                placeholder="Digite sua resposta..."
+                className="w-full rounded-xl border border-[#2c2026] bg-[#0a0709] py-3 pr-11 pl-4 text-center text-sm text-[#f5ecee] placeholder-[#6b555c] outline-none transition focus:border-[#e8436d]"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  setShowPasscode((prev) => !prev);
+                }}
+                aria-label={showPasscode ? 'Ocultar resposta' : 'Ver resposta'}
+                className="absolute top-1/2 right-2.5 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-[#9f868f] hover:text-white"
+              >
+                {showPasscode ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
 
             {unlockError !== null && (
               <p className="text-center text-xs text-[#ffb3c6]">{unlockError}</p>
@@ -249,7 +262,11 @@ export function GiftExperiencePage() {
 
       {unlockedGift.music !== null && showMusicBar && (hasOpenedSeal || !sceneInput.sceneTemplate.stages.includes('sealed')) && (
         <div className="absolute bottom-3 left-1/2 z-20 w-[min(92vw,420px)] -translate-x-1/2">
-          <SpotifyEmbed trackId={unlockedGift.music.trackId} compact={true} />
+          <SpotifyEmbed
+            trackId={unlockedGift.music.trackId}
+            startAtSeconds={unlockedGift.music.startAtSeconds ?? 0}
+            compact={true}
+          />
         </div>
       )}
     </div>

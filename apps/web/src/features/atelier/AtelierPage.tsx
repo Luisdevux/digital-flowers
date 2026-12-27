@@ -1,6 +1,7 @@
 import type {
   CatalogAsset,
   CreateGiftInput,
+  FlowerSpecies,
   GiftArrangement,
   GiftAspectPreset,
   GiftMusic,
@@ -11,6 +12,7 @@ import type {
 import {
   captureSceneSnapshot,
   exportSceneVideo,
+  type GiftSceneInput,
   type GiftSceneRenderer,
   type TimelineSnapshot,
 } from '@digital-flowers/engine';
@@ -18,12 +20,19 @@ import {
   Camera,
   Check,
   Copy,
+  Download,
   ExternalLink,
+  Eye,
+  EyeOff,
   Film,
   Flower2,
+  FlaskConical,
   Heart,
   LogOut,
   Mail,
+  Maximize2,
+  MessageCircle,
+  Minimize2,
   Music,
   Pause,
   Play,
@@ -36,16 +45,19 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { buildQrSvgBlob, QrCodeSvg } from '../../components/QrCodeSvg';
 import { SceneCanvas } from '../../components/SceneCanvas';
-import { SpotifyEmbed } from '../../components/SpotifyEmbed';
+import { formatSeconds, SpotifyEmbed } from '../../components/SpotifyEmbed';
 import { apiClient, ApiClientError, type DynamicCatalog } from '../../core/api-client';
 import {
   createInitialGiftDraft,
   extractSpotifyTrackId,
   resolveGiftSceneInput,
 } from '../../core/scene-resolver';
+import { CatalogLabPanel } from './CatalogLabPanel';
 
-type StudioTab = 'bouquet' | 'letter' | 'visual' | 'music' | 'share';
+type StudioTab = 'bouquet' | 'letter' | 'visual' | 'music' | 'catalog' | 'share';
+type StageViewportMode = 'fill' | '9:16' | '1:1' | '16:9';
 
 export interface AtelierPageProps {
   readonly user: UserPublicDto;
@@ -73,6 +85,62 @@ function downloadBlob(blob: Blob, filename: string): void {
   }, 5000);
 }
 
+interface PresetDef {
+  readonly label: string;
+  readonly arrangement: GiftArrangement;
+  readonly paletteSlug: string;
+  readonly wrapSlug: string;
+  readonly ribbonSlug: string;
+  readonly items: ReadonlyArray<{ flowerSlug: string; quantity: number; paletteSlug: string }>;
+}
+
+const BOUQUET_PRESETS: readonly PresetDef[] = [
+  {
+    label: 'Rosas Clássicas',
+    arrangement: 'spiral-classic',
+    paletteSlug: 'velvet-crimson',
+    wrapSlug: 'translucent-veil',
+    ribbonSlug: 'cream-satin',
+    items: [
+      { flowerSlug: 'classic-rose', quantity: 7, paletteSlug: 'velvet-crimson' },
+      { flowerSlug: 'blush-peony', quantity: 2, paletteSlug: 'blush-pink' },
+    ],
+  },
+  {
+    label: 'Sol & Campo',
+    arrangement: 'dome',
+    paletteSlug: 'sunlit-gold',
+    wrapSlug: 'kraft-artisan',
+    ribbonSlug: 'linen-twine',
+    items: [
+      { flowerSlug: 'golden-sunflower', quantity: 3, paletteSlug: 'sunlit-gold' },
+      { flowerSlug: 'meadow-daisy', quantity: 6, paletteSlug: 'moonlight-white' },
+    ],
+  },
+  {
+    label: 'Sakura & Peônia',
+    arrangement: 'cascade',
+    paletteSlug: 'blush-pink',
+    wrapSlug: 'translucent-veil',
+    ribbonSlug: 'cream-satin',
+    items: [
+      { flowerSlug: 'blush-peony', quantity: 4, paletteSlug: 'blush-pink' },
+      { flowerSlug: 'sakura-branch', quantity: 2, paletteSlug: 'moonlight-white' },
+    ],
+  },
+  {
+    label: 'Lavanda & Luar',
+    arrangement: 'spiral-classic',
+    paletteSlug: 'lavender-dusk',
+    wrapSlug: 'midnight-layer',
+    ribbonSlug: 'velvet-burgundy',
+    items: [
+      { flowerSlug: 'moon-orchid', quantity: 3, paletteSlug: 'moonlight-white' },
+      { flowerSlug: 'provence-lavender', quantity: 4, paletteSlug: 'lavender-dusk' },
+    ],
+  },
+];
+
 export function AtelierPage({ user, onLogout }: AtelierPageProps) {
   const rendererRef = useRef<GiftSceneRenderer | null>(null);
   const [catalog, setCatalog] = useState<DynamicCatalog | null>(null);
@@ -82,6 +150,9 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
   const [activeShareToken, setActiveShareToken] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<StudioTab>('bouquet');
+  const [panelCollapsed, setPanelCollapsed] = useState(false);
+  const [viewportMode, setViewportMode] = useState<StageViewportMode>('fill');
+  const [simulateSeal, setSimulateSeal] = useState(false);
   const [playing, setPlaying] = useState(true);
   const [snapshot, setSnapshot] = useState<TimelineSnapshot | null>(null);
 
@@ -91,6 +162,13 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
   const [toast, setToast] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [showPasscode, setShowPasscode] = useState(false);
+
+  // Live preview override when editing a flower inside Catalog Lab
+  const [labPreview, setLabPreview] = useState<{
+    species: FlowerSpecies;
+    paletteSlug: string;
+  } | null>(null);
 
   // Spotify state
   const [spotifyConfigured, setSpotifyConfigured] = useState(false);
@@ -135,15 +213,6 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
     };
   }, []);
 
-  const sceneInput = useMemo(() => {
-    if (draft === null || catalog === null) return null;
-    try {
-      return resolveGiftSceneInput(draft, catalog);
-    } catch {
-      return null;
-    }
-  }, [draft, catalog]);
-
   const palettes = useMemo(() => assetsOfKind(catalog, 'palette'), [catalog]);
   const wraps = useMemo(() => assetsOfKind(catalog, 'wrap'), [catalog]);
   const ribbons = useMemo(() => assetsOfKind(catalog, 'ribbon'), [catalog]);
@@ -151,9 +220,69 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
   const glyphSets = useMemo(() => assetsOfKind(catalog, 'glyph_set'), [catalog]);
   const sceneTemplates = useMemo(() => assetsOfKind(catalog, 'scene_template'), [catalog]);
 
+  const sceneInput = useMemo(() => {
+    if (draft === null || catalog === null) return null;
+    try {
+      if (activeTab === 'catalog' && labPreview !== null) {
+        const pal =
+          palettes.find((p) => p.slug === labPreview.paletteSlug)?.config ?? palettes[0]?.config;
+        const singleTemplate =
+          sceneTemplates.find((s) => s.slug === 'bouquet-showcase')?.config ??
+          sceneTemplates[0]?.config;
+        const wrap = wraps[0]?.config;
+        const ribbon = ribbons[0]?.config;
+        const seal = seals[0]?.config;
+        const glyphSet = glyphSets.find((g) => g.slug === draft.visual.glyphSetSlug)?.config ?? glyphSets[0]?.config;
+        if (pal && singleTemplate && wrap && ribbon && seal && glyphSet) {
+          const previewScene: GiftSceneInput = {
+            title: labPreview.species.displayName,
+            sceneTemplate: { ...singleTemplate, stages: ['bloomed'] },
+            flowers: [{ species: labPreview.species, palette: pal, quantity: 1, scale: 1.15 }],
+            arrangement: 'single-stem',
+            wrap,
+            ribbon,
+            letter: { ...draft.letter, openingLine: labPreview.species.displayName, closingLine: '' },
+            seal,
+            visual: { ...draft.visual, showLiveCode: false },
+            visualPalette: pal,
+            glyphSet,
+            music: null,
+          };
+          return previewScene;
+        }
+      }
+      return resolveGiftSceneInput(draft, catalog);
+    } catch {
+      return null;
+    }
+  }, [draft, catalog, activeTab, labPreview, palettes, sceneTemplates, wraps, ribbons, seals, glyphSets]);
+
   const handleSnapshot = useCallback((next: TimelineSnapshot) => {
     setSnapshot(next);
   }, []);
+
+  const handleApplyPreset = (preset: PresetDef): void => {
+    if (draft === null || catalog === null) return;
+    const validItems = preset.items.filter((item) =>
+      catalog.flowers.some((f) => f.slug === item.flowerSlug),
+    );
+    if (validItems.length === 0) return;
+    setDraft({
+      ...draft,
+      bouquet: {
+        ...draft.bouquet,
+        items: validItems.map((it) => ({ ...it, scale: 1 })),
+        arrangement: preset.arrangement,
+        wrapSlug: wraps.some((w) => w.slug === preset.wrapSlug) ? preset.wrapSlug : draft.bouquet.wrapSlug,
+        ribbonSlug: ribbons.some((r) => r.slug === preset.ribbonSlug) ? preset.ribbonSlug : draft.bouquet.ribbonSlug,
+      },
+      visual: {
+        ...draft.visual,
+        paletteSlug: palettes.some((p) => p.slug === preset.paletteSlug) ? preset.paletteSlug : draft.visual.paletteSlug,
+      },
+    });
+    showToast(`Preset aplicado: ${preset.label}`);
+  };
 
   const handleSave = async (): Promise<GiftResponseDto | null> => {
     if (draft === null) return null;
@@ -183,10 +312,7 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
       if (saved.shareToken) {
         setActiveShareToken(saved.shareToken);
       }
-      setGifts((prev) => {
-        const filtered = prev.filter((item) => item.id !== saved.id);
-        return [saved, ...filtered];
-      });
+      setGifts((prev) => [saved, ...prev.filter((item) => item.id !== saved.id)]);
       showToast('Presente salvo no ateliê.');
       return saved;
     } catch (err) {
@@ -281,10 +407,23 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
         trackId,
         title: 'Música do Spotify',
         artist: 'Link anexado',
+        startAtSeconds: 0,
       },
     });
     setManualTrackUrl('');
     showToast('Faixa do Spotify anexada.');
+  };
+
+  const handleUpdateMusicStart = (seconds: number): void => {
+    if (draft?.music === null || draft?.music === undefined) return;
+    const safe = Math.max(0, Math.min(3600, Math.floor(seconds)));
+    setDraft({
+      ...draft,
+      music: {
+        ...draft.music,
+        startAtSeconds: safe,
+      },
+    });
   };
 
   const handleExportVideo = async (): Promise<void> => {
@@ -342,31 +481,42 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
     );
   }
 
-  const aspectClass =
-    draft.visual.aspectPreset === '9:16'
-      ? 'aspect-[9/16] h-[min(78vh,740px)] max-w-full'
-      : draft.visual.aspectPreset === '16:9'
-        ? 'aspect-[16/9] w-full max-w-4xl'
-        : 'aspect-square h-[min(74vh,640px)] max-w-full';
+  const stageFrameClass =
+    viewportMode === 'fill'
+      ? 'h-full w-full'
+      : viewportMode === '9:16'
+        ? 'aspect-[9/16] h-[min(78vh,840px)] max-w-full'
+        : viewportMode === '16:9'
+          ? 'aspect-[16/9] w-full max-w-5xl max-h-[78vh]'
+          : 'aspect-square h-[min(76vh,780px)] max-w-full';
 
   const shareUrl =
     activeShareToken !== null ? `${window.location.origin}/g/${activeShareToken}` : null;
+  const whatsappUrl =
+    shareUrl !== null
+      ? `https://wa.me/?text=${encodeURIComponent(
+          `Preparei um presente em código pra você${draft.recipientName ? `, ${draft.recipientName}` : ''} 🌹\n${shareUrl}`,
+        )}`
+      : null;
 
   const tabs: ReadonlyArray<{ id: StudioTab; label: string; icon: typeof Flower2 }> = [
     { id: 'bouquet', label: 'Buquê', icon: Flower2 },
     { id: 'letter', label: 'Carta', icon: Mail },
     { id: 'visual', label: 'Visual', icon: Sparkles },
     { id: 'music', label: 'Música', icon: Music },
+    { id: 'catalog', label: 'Catálogo', icon: FlaskConical },
     { id: 'share', label: 'Entrega', icon: Send },
   ];
+
+  const activeMusicStart = draft.music?.startAtSeconds ?? 0;
 
   return (
     <div className="flex min-h-screen flex-col bg-[#050406] text-[#f5ecee]">
       {/* Header */}
-      <header className="flex items-center justify-between border-b border-[#2c2026] bg-[#0c080b]/90 px-4 py-3 backdrop-blur-md sm:px-6">
+      <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-2 border-b border-[#2c2026] bg-[#0c080b]/95 px-4 py-2.5 backdrop-blur-md sm:px-5">
         <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#e8436d]/40 bg-[#e8436d]/10 text-[#ff9bb3]">
-            <Flower2 className="h-5 w-5" />
+          <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#e8436d]/40 bg-[#e8436d]/10 text-[#ff9bb3]">
+            <Flower2 className="h-4 w-4" />
           </div>
           <div>
             <h1
@@ -381,14 +531,25 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setPanelCollapsed((prev) => !prev);
+            }}
+            title={panelCollapsed ? 'Mostrar painel' : 'Expandir palco'}
+            className="hidden items-center gap-1.5 rounded-xl border border-[#2c2026] bg-[#181116] px-2.5 py-1.5 text-xs text-[#d4bec5] transition hover:border-[#e8436d] lg:flex"
+          >
+            {panelCollapsed ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+            {panelCollapsed ? 'Painel' : 'Palco amplo'}
+          </button>
           <button
             type="button"
             disabled={saving}
             onClick={() => {
               void handleSave();
             }}
-            className="flex items-center gap-1.5 rounded-xl border border-[#2c2026] bg-[#181116] px-3 py-2 text-xs font-medium text-[#f5ecee] transition hover:border-[#e8436d] disabled:opacity-60"
+            className="flex items-center gap-1.5 rounded-xl border border-[#2c2026] bg-[#181116] px-3 py-1.5 text-xs font-medium text-[#f5ecee] transition hover:border-[#e8436d] disabled:opacity-60"
           >
             <Save className="h-3.5 w-3.5" />
             Salvar
@@ -399,7 +560,7 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
             onClick={() => {
               void handlePublish();
             }}
-            className="flex items-center gap-1.5 rounded-xl bg-[#e8436d] px-3.5 py-2 text-xs font-medium text-white transition hover:bg-[#f0567d] disabled:opacity-60"
+            className="flex items-center gap-1.5 rounded-xl bg-[#e8436d] px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-[#f0567d] disabled:opacity-60"
           >
             <Send className="h-3.5 w-3.5" />
             Publicar
@@ -418,944 +579,1151 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
       </header>
 
       {(error !== null || toast !== null) && (
-        <div className="px-4 pt-3 sm:px-6">
+        <div className="fixed top-16 right-4 z-40 max-w-sm space-y-2">
           {error !== null && (
-            <div className="flex items-center justify-between rounded-xl border border-[#e8436d]/40 bg-[#e8436d]/10 px-4 py-2 text-xs text-[#ffb3c6]">
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-[#e8436d]/50 bg-[#1a0b12]/95 px-4 py-2.5 text-xs text-[#ffb3c6] shadow-xl backdrop-blur-md">
               <span>{error}</span>
               <button
                 type="button"
                 onClick={() => {
                   setError(null);
                 }}
-                className="ml-4 underline"
+                className="shrink-0 underline"
               >
                 fechar
               </button>
             </div>
           )}
           {toast !== null && (
-            <div className="mt-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs text-emerald-200">
+            <div className="rounded-xl border border-emerald-500/40 bg-[#0c1a14]/95 px-4 py-2.5 text-xs text-emerald-200 shadow-xl backdrop-blur-md">
               {toast}
             </div>
           )}
         </div>
       )}
 
-      {/* Main Split Workspace */}
-      <main className="grid flex-1 grid-cols-1 gap-0 lg:grid-cols-[440px_1fr]">
-        {/* Left Control Panel */}
-        <aside className="flex flex-col border-b border-[#2c2026] bg-[#0e090c] lg:h-[calc(100vh-61px)] lg:border-r lg:border-b-0">
-          <nav className="grid grid-cols-5 border-b border-[#2c2026]">
-            {tabs.map((tab) => {
-              const Icon = tab.icon;
-              const active = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => {
-                    setActiveTab(tab.id);
-                  }}
-                  className={`flex flex-col items-center gap-1 py-3 text-[11px] font-medium transition ${
-                    active
-                      ? 'border-b-2 border-[#e8436d] bg-[#181116] text-[#ff9bb3]'
-                      : 'text-[#9f868f] hover:text-[#f5ecee]'
-                  }`}
-                >
-                  <Icon className="h-4 w-4" />
-                  {tab.label}
-                </button>
-              );
-            })}
-          </nav>
+      {/* Main Responsive Split Workspace: stage on top on mobile, giant live stage on desktop */}
+      <main
+        className={`flex flex-1 flex-col-reverse lg:grid ${
+          panelCollapsed ? 'lg:grid-cols-1' : 'lg:grid-cols-[410px_1fr]'
+        }`}
+      >
+        {/* Control Panel */}
+        {!panelCollapsed && (
+          <aside className="flex flex-col border-t border-[#2c2026] bg-[#0e090c] lg:h-[calc(100vh-53px)] lg:border-t-0 lg:border-r">
+            <nav className="grid grid-cols-6 border-b border-[#2c2026]">
+              {tabs.map((tab) => {
+                const Icon = tab.icon;
+                const active = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveTab(tab.id);
+                      if (tab.id !== 'catalog') {
+                        setLabPreview(null);
+                      }
+                    }}
+                    className={`flex flex-col items-center gap-1 py-2.5 text-[10px] font-medium transition ${
+                      active
+                        ? 'border-b-2 border-[#e8436d] bg-[#181116] text-[#ff9bb3]'
+                        : 'text-[#9f868f] hover:text-[#f5ecee]'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    <span className="truncate">{tab.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
 
-          <div className="flex-1 space-y-5 overflow-y-auto p-4 sm:p-5">
-            {/* TAB: BOUQUET */}
-            {activeTab === 'bouquet' && (
-              <>
-                <section className="space-y-2.5">
-                  <h2 className="font-mono text-[11px] tracking-widest text-[#b89fa7] uppercase">
-                    Flores no Buquê
-                  </h2>
-                  {draft.bouquet.items.map((item, index) => {
-                    const species = catalog.flowers.find((f) => f.slug === item.flowerSlug);
-                    return (
-                      <div
-                        key={`${item.flowerSlug}-${index}`}
-                        className="rounded-xl border border-[#2c2026] bg-[#150e13] p-3"
-                      >
-                        <div className="mb-2 flex items-center justify-between gap-2">
-                          <div>
-                            <p className="text-sm font-medium text-[#f5ecee]">
-                              {species?.displayName ?? item.flowerSlug}
-                            </p>
-                            <p className="text-[11px] italic text-[#9f868f]">
-                              {species?.botanicalName}
-                            </p>
+            <div className="flex-1 space-y-5 overflow-y-auto p-4">
+              {/* TAB: BOUQUET */}
+              {activeTab === 'bouquet' && (
+                <>
+                  <section className="space-y-2">
+                    <h2 className="font-mono text-[10px] tracking-widest text-[#b89fa7] uppercase">
+                      Inspirações rápidas (1 clique)
+                    </h2>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {BOUQUET_PRESETS.map((preset) => (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() => {
+                            handleApplyPreset(preset);
+                          }}
+                          className="rounded-xl border border-[#2c2026] bg-[#170f14] px-2.5 py-2 text-left text-[11px] font-medium text-[#f5ecee] transition hover:border-[#e8436d]"
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+
+                  <section className="space-y-2.5">
+                    <h2 className="font-mono text-[10px] tracking-widest text-[#b89fa7] uppercase">
+                      Flores no Buquê
+                    </h2>
+                    {draft.bouquet.items.map((item, index) => {
+                      const species = catalog.flowers.find((f) => f.slug === item.flowerSlug);
+                      return (
+                        <div
+                          key={`${item.flowerSlug}-${index}`}
+                          className="rounded-xl border border-[#2c2026] bg-[#150e13] p-3"
+                        >
+                          <div className="mb-2 flex items-center justify-between gap-2">
+                            <div>
+                              <p className="text-sm font-medium text-[#f5ecee]">
+                                {species?.displayName ?? item.flowerSlug}
+                              </p>
+                              <p className="text-[11px] italic text-[#9f868f]">
+                                {species?.botanicalName}
+                              </p>
+                            </div>
+                            {draft.bouquet.items.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setDraft({
+                                    ...draft,
+                                    bouquet: {
+                                      ...draft.bouquet,
+                                      items: draft.bouquet.items.filter((_, idx) => idx !== index),
+                                    },
+                                  });
+                                }}
+                                className="rounded-lg p-1.5 text-[#9f868f] hover:bg-[#2c2026] hover:text-[#ff9bb3]"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
                           </div>
-                          {draft.bouquet.items.length > 1 && (
+                          <div className="grid grid-cols-2 gap-2">
+                            <label className="text-[11px] text-[#b89fa7]">
+                              Quantidade: {item.quantity}
+                              <input
+                                type="range"
+                                min={1}
+                                max={15}
+                                value={item.quantity}
+                                onChange={(e) => {
+                                  const qty = Number(e.target.value);
+                                  const nextItems = draft.bouquet.items.map((it, idx) =>
+                                    idx === index ? { ...it, quantity: qty } : it,
+                                  );
+                                  setDraft({
+                                    ...draft,
+                                    bouquet: { ...draft.bouquet, items: nextItems },
+                                  });
+                                }}
+                                className="mt-1 w-full accent-[#e8436d]"
+                              />
+                            </label>
+                            <label className="text-[11px] text-[#b89fa7]">
+                              Paleta
+                              <select
+                                value={item.paletteSlug}
+                                onChange={(e) => {
+                                  const nextItems = draft.bouquet.items.map((it, idx) =>
+                                    idx === index ? { ...it, paletteSlug: e.target.value } : it,
+                                  );
+                                  setDraft({
+                                    ...draft,
+                                    bouquet: { ...draft.bouquet, items: nextItems },
+                                  });
+                                }}
+                                className="mt-1 w-full rounded-lg border border-[#2c2026] bg-[#0a0709] px-2 py-1 text-xs text-[#f5ecee]"
+                              >
+                                {palettes.map((pal) => (
+                                  <option key={pal.slug} value={pal.slug}>
+                                    {pal.displayName}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </section>
+
+                  <section className="space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <h2 className="font-mono text-[10px] tracking-widest text-[#b89fa7] uppercase">
+                        Adicionar Flor ({catalog.flowers.length})
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveTab('catalog');
+                        }}
+                        className="text-[11px] text-[#ff9bb3] hover:underline"
+                      >
+                        + criar flor
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      {catalog.flowers.map((flower) => (
+                        <button
+                          key={flower.slug}
+                          type="button"
+                          onClick={() => {
+                            if (draft.bouquet.items.length >= 12) return;
+                            const palSlug =
+                              flower.defaultPaletteSlugs[0] ?? palettes[0]?.slug ?? 'velvet-crimson';
+                            setDraft({
+                              ...draft,
+                              bouquet: {
+                                ...draft.bouquet,
+                                items: [
+                                  ...draft.bouquet.items,
+                                  {
+                                    flowerSlug: flower.slug,
+                                    quantity: 2,
+                                    paletteSlug: palSlug,
+                                    scale: 1,
+                                  },
+                                ],
+                              },
+                            });
+                          }}
+                          className="flex flex-col items-start rounded-xl border border-[#2c2026] bg-[#130d11] p-2.5 text-left transition hover:border-[#e8436d]/60"
+                        >
+                          <div className="flex w-full items-center justify-between">
+                            <span className="text-xs font-medium text-[#f5ecee]">
+                              {flower.displayName}
+                            </span>
+                            <Plus className="h-3.5 w-3.5 text-[#ff9bb3]" />
+                          </div>
+                          <span className="mt-1 line-clamp-2 text-[10px] text-[#9f868f]">
+                            {flower.meaning}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+
+                  <section className="grid grid-cols-2 gap-3">
+                    <label className="text-xs text-[#d4bec5]">
+                      Arranjo
+                      <select
+                        value={draft.bouquet.arrangement}
+                        onChange={(e) => {
+                          setDraft({
+                            ...draft,
+                            bouquet: {
+                              ...draft.bouquet,
+                              arrangement: e.target.value as GiftArrangement,
+                            },
+                          });
+                        }}
+                        className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
+                      >
+                        <option value="spiral-classic">Espiral Clássico</option>
+                        <option value="dome">Domo Cheio</option>
+                        <option value="cascade">Cascata</option>
+                        <option value="single-stem">Flor Solitária</option>
+                      </select>
+                    </label>
+                    <label className="text-xs text-[#d4bec5]">
+                      Embrulho
+                      <select
+                        value={draft.bouquet.wrapSlug}
+                        onChange={(e) => {
+                          setDraft({
+                            ...draft,
+                            bouquet: { ...draft.bouquet, wrapSlug: e.target.value },
+                          });
+                        }}
+                        className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
+                      >
+                        {wraps.map((wrap) => (
+                          <option key={wrap.slug} value={wrap.slug}>
+                            {wrap.displayName}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="text-xs text-[#d4bec5]">
+                      Laço
+                      <select
+                        value={draft.bouquet.ribbonSlug}
+                        onChange={(e) => {
+                          setDraft({
+                            ...draft,
+                            bouquet: { ...draft.bouquet, ribbonSlug: e.target.value },
+                          });
+                        }}
+                        className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
+                      >
+                        {ribbons.map((ribbon) => (
+                          <option key={ribbon.slug} value={ribbon.slug}>
+                            {ribbon.displayName}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="text-xs text-[#d4bec5]">
+                      Texto da Tag
+                      <input
+                        type="text"
+                        maxLength={40}
+                        value={draft.bouquet.tagText ?? ''}
+                        onChange={(e) => {
+                          setDraft({
+                            ...draft,
+                            bouquet: { ...draft.bouquet, tagText: e.target.value },
+                          });
+                        }}
+                        placeholder="para você"
+                        className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
+                      />
+                    </label>
+                  </section>
+                </>
+              )}
+
+              {/* TAB: LETTER */}
+              {activeTab === 'letter' && (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="text-xs text-[#d4bec5]">
+                      Cor do Envelope
+                      <input
+                        type="color"
+                        value={draft.letter.envelopeColor}
+                        onChange={(e) => {
+                          setDraft({
+                            ...draft,
+                            letter: { ...draft.letter, envelopeColor: e.target.value },
+                          });
+                        }}
+                        className="mt-1 h-9 w-full cursor-pointer rounded-lg border border-[#2c2026] bg-[#0a0709] p-1"
+                      />
+                    </label>
+                    <label className="text-xs text-[#d4bec5]">
+                      Lacre de Cera
+                      <select
+                        value={draft.letter.sealSlug}
+                        onChange={(e) => {
+                          setDraft({
+                            ...draft,
+                            letter: { ...draft.letter, sealSlug: e.target.value },
+                          });
+                        }}
+                        className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
+                      >
+                        {seals.map((seal) => (
+                          <option key={seal.slug} value={seal.slug}>
+                            {seal.displayName}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+
+                  <label className="block text-xs text-[#d4bec5]">
+                    Frase de abertura
+                    <input
+                      type="text"
+                      maxLength={120}
+                      value={draft.letter.openingLine ?? ''}
+                      onChange={(e) => {
+                        setDraft({
+                          ...draft,
+                          letter: { ...draft.letter, openingLine: e.target.value },
+                        });
+                      }}
+                      placeholder="Flores reais murcham. Estas não."
+                      className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
+                    />
+                  </label>
+
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-[10px] tracking-widest text-[#b89fa7] uppercase">
+                        Páginas da Carta ({draft.letter.pages.length})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (draft.letter.pages.length >= 12) return;
+                          setDraft({
+                            ...draft,
+                            letter: {
+                              ...draft.letter,
+                              pages: [...draft.letter.pages, 'Mais uma página para você...'],
+                            },
+                          });
+                        }}
+                        className="flex items-center gap-1 rounded-lg border border-[#2c2026] px-2 py-1 text-[11px] text-[#ff9bb3] hover:border-[#e8436d]"
+                      >
+                        <Plus className="h-3 w-3" /> Página
+                      </button>
+                    </div>
+                    {draft.letter.pages.map((page, index) => (
+                      <div key={index} className="space-y-1">
+                        <div className="flex items-center justify-between text-[11px] text-[#9f868f]">
+                          <span>Página {index + 1}</span>
+                          {draft.letter.pages.length > 1 && (
                             <button
                               type="button"
                               onClick={() => {
                                 setDraft({
                                   ...draft,
-                                  bouquet: {
-                                    ...draft.bouquet,
-                                    items: draft.bouquet.items.filter((_, idx) => idx !== index),
+                                  letter: {
+                                    ...draft.letter,
+                                    pages: draft.letter.pages.filter((_, i) => i !== index),
                                   },
                                 });
                               }}
-                              className="rounded-lg p-1.5 text-[#9f868f] hover:bg-[#2c2026] hover:text-[#ff9bb3]"
+                              className="text-[#ff9bb3] hover:underline"
                             >
-                              <Trash2 className="h-3.5 w-3.5" />
+                              remover
                             </button>
                           )}
                         </div>
-                        <div className="grid grid-cols-2 gap-2">
-                          <label className="text-[11px] text-[#b89fa7]">
-                            Quantidade: {item.quantity}
-                            <input
-                              type="range"
-                              min={1}
-                              max={18}
-                              value={item.quantity}
-                              onChange={(e) => {
-                                const qty = Number(e.target.value);
-                                const nextItems = draft.bouquet.items.map((it, idx) =>
-                                  idx === index ? { ...it, quantity: qty } : it,
-                                );
-                                setDraft({
-                                  ...draft,
-                                  bouquet: { ...draft.bouquet, items: nextItems },
-                                });
-                              }}
-                              className="mt-1 w-full accent-[#e8436d]"
-                            />
-                          </label>
-                          <label className="text-[11px] text-[#b89fa7]">
-                            Paleta
-                            <select
-                              value={item.paletteSlug}
-                              onChange={(e) => {
-                                const nextItems = draft.bouquet.items.map((it, idx) =>
-                                  idx === index ? { ...it, paletteSlug: e.target.value } : it,
-                                );
-                                setDraft({
-                                  ...draft,
-                                  bouquet: { ...draft.bouquet, items: nextItems },
-                                });
-                              }}
-                              className="mt-1 w-full rounded-lg border border-[#2c2026] bg-[#0a0709] px-2 py-1 text-xs text-[#f5ecee]"
-                            >
-                              {palettes.map((pal) => (
-                                <option key={pal.slug} value={pal.slug}>
-                                  {pal.displayName}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                        </div>
+                        <textarea
+                          rows={4}
+                          maxLength={1200}
+                          value={page}
+                          onChange={(e) => {
+                            const nextPages = draft.letter.pages.map((p, i) =>
+                              i === index ? e.target.value : p,
+                            );
+                            setDraft({
+                              ...draft,
+                              letter: { ...draft.letter, pages: nextPages },
+                            });
+                          }}
+                          className="w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee] outline-none focus:border-[#e8436d]"
+                        />
                       </div>
-                    );
-                  })}
-                </section>
+                    ))}
+                  </div>
 
-                <section className="space-y-2.5">
-                  <h2 className="font-mono text-[11px] tracking-widest text-[#b89fa7] uppercase">
-                    Adicionar Flor do Catálogo ({catalog.flowers.length})
-                  </h2>
-                  <div className="grid grid-cols-2 gap-2">
-                    {catalog.flowers.map((flower) => (
-                      <button
-                        key={flower.slug}
-                        type="button"
-                        onClick={() => {
-                          if (draft.bouquet.items.length >= 12) return;
-                          const palSlug =
-                            flower.defaultPaletteSlugs[0] ?? palettes[0]?.slug ?? 'velvet-crimson';
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="text-xs text-[#d4bec5]">
+                      Frase final
+                      <input
+                        type="text"
+                        maxLength={120}
+                        value={draft.letter.closingLine ?? ''}
+                        onChange={(e) => {
                           setDraft({
                             ...draft,
-                            bouquet: {
-                              ...draft.bouquet,
-                              items: [
-                                ...draft.bouquet.items,
-                                {
-                                  flowerSlug: flower.slug,
-                                  quantity: 2,
-                                  paletteSlug: palSlug,
-                                  scale: 1,
-                                },
-                              ],
+                            letter: { ...draft.letter, closingLine: e.target.value },
+                          });
+                        }}
+                        className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
+                      />
+                    </label>
+                    <label className="text-xs text-[#d4bec5]">
+                      Assinatura
+                      <input
+                        type="text"
+                        maxLength={80}
+                        value={draft.letter.signature ?? ''}
+                        onChange={(e) => {
+                          setDraft({
+                            ...draft,
+                            letter: { ...draft.letter, signature: e.target.value },
+                          });
+                        }}
+                        placeholder="Seu nome"
+                        className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
+                      />
+                    </label>
+                  </div>
+
+                  <label className="block text-xs text-[#d4bec5]">
+                    Velocidade de digitação: {draft.letter.typewriterSpeedMs}ms/caractere
+                    <input
+                      type="range"
+                      min={15}
+                      max={140}
+                      value={draft.letter.typewriterSpeedMs}
+                      onChange={(e) => {
+                        setDraft({
+                          ...draft,
+                          letter: { ...draft.letter, typewriterSpeedMs: Number(e.target.value) },
+                        });
+                      }}
+                      className="mt-1 w-full accent-[#e8436d]"
+                    />
+                  </label>
+                </div>
+              )}
+
+              {/* TAB: VISUAL */}
+              {activeTab === 'visual' && (
+                <div className="space-y-4">
+                  <label className="block text-xs text-[#d4bec5]">
+                    Experiência / Cena
+                    <select
+                      value={draft.sceneTemplateSlug}
+                      onChange={(e) => {
+                        setDraft({ ...draft, sceneTemplateSlug: e.target.value });
+                      }}
+                      className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
+                    >
+                      {sceneTemplates.map((tpl) => (
+                        <option key={tpl.slug} value={tpl.slug}>
+                          {tpl.displayName}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="text-xs text-[#d4bec5]">
+                      Modo Gráfico
+                      <select
+                        value={draft.visual.renderMode}
+                        onChange={(e) => {
+                          setDraft({
+                            ...draft,
+                            visual: {
+                              ...draft.visual,
+                              renderMode: e.target.value as GiftRenderMode,
                             },
                           });
                         }}
-                        className="flex flex-col items-start rounded-xl border border-[#2c2026] bg-[#130d11] p-2.5 text-left transition hover:border-[#e8436d]/60"
+                        className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
                       >
-                        <div className="flex w-full items-center justify-between">
-                          <span className="text-xs font-medium text-[#f5ecee]">
-                            {flower.displayName}
-                          </span>
-                          <Plus className="h-3.5 w-3.5 text-[#ff9bb3]" />
-                        </div>
-                        <span className="mt-1 line-clamp-2 text-[10px] text-[#9f868f]">
-                          {flower.meaning}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </section>
+                        <option value="ascii-3d">ASCII 3D</option>
+                        <option value="particles">Partículas</option>
+                        <option value="hybrid">Híbrido (ASCII + Glow)</option>
+                      </select>
+                    </label>
 
-                <section className="grid grid-cols-2 gap-3">
-                  <label className="text-xs text-[#d4bec5]">
-                    Arranjo
-                    <select
-                      value={draft.bouquet.arrangement}
-                      onChange={(e) => {
-                        setDraft({
-                          ...draft,
-                          bouquet: {
-                            ...draft.bouquet,
-                            arrangement: e.target.value as GiftArrangement,
-                          },
-                        });
-                      }}
-                      className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
-                    >
-                      <option value="spiral-classic">Espiral Clássico</option>
-                      <option value="dome">Domo Cheio</option>
-                      <option value="cascade">Cascata</option>
-                      <option value="single-stem">Flor Solitária</option>
-                    </select>
-                  </label>
-                  <label className="text-xs text-[#d4bec5]">
-                    Embrulho
-                    <select
-                      value={draft.bouquet.wrapSlug}
-                      onChange={(e) => {
-                        setDraft({
-                          ...draft,
-                          bouquet: { ...draft.bouquet, wrapSlug: e.target.value },
-                        });
-                      }}
-                      className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
-                    >
-                      {wraps.map((wrap) => (
-                        <option key={wrap.slug} value={wrap.slug}>
-                          {wrap.displayName}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="text-xs text-[#d4bec5]">
-                    Laço
-                    <select
-                      value={draft.bouquet.ribbonSlug}
-                      onChange={(e) => {
-                        setDraft({
-                          ...draft,
-                          bouquet: { ...draft.bouquet, ribbonSlug: e.target.value },
-                        });
-                      }}
-                      className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
-                    >
-                      {ribbons.map((ribbon) => (
-                        <option key={ribbon.slug} value={ribbon.slug}>
-                          {ribbon.displayName}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="text-xs text-[#d4bec5]">
-                    Texto da Tag
+                    <label className="text-xs text-[#d4bec5]">
+                      Formato Exportação
+                      <select
+                        value={draft.visual.aspectPreset}
+                        onChange={(e) => {
+                          setDraft({
+                            ...draft,
+                            visual: {
+                              ...draft.visual,
+                              aspectPreset: e.target.value as GiftAspectPreset,
+                            },
+                          });
+                        }}
+                        className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
+                      >
+                        <option value="9:16">9:16 (Reels / Celular)</option>
+                        <option value="1:1">1:1 (Quadrado)</option>
+                        <option value="16:9">16:9 (Desktop)</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="text-xs text-[#d4bec5]">
+                      Paleta Global
+                      <select
+                        value={draft.visual.paletteSlug}
+                        onChange={(e) => {
+                          setDraft({
+                            ...draft,
+                            visual: { ...draft.visual, paletteSlug: e.target.value },
+                          });
+                        }}
+                        className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
+                      >
+                        {palettes.map((pal) => (
+                          <option key={pal.slug} value={pal.slug}>
+                            {pal.displayName}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="text-xs text-[#d4bec5]">
+                      Conjunto ASCII
+                      <select
+                        value={draft.visual.glyphSetSlug}
+                        onChange={(e) => {
+                          setDraft({
+                            ...draft,
+                            visual: { ...draft.visual, glyphSetSlug: e.target.value },
+                          });
+                        }}
+                        className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
+                      >
+                        {glyphSets.map((gs) => (
+                          <option key={gs.slug} value={gs.slug}>
+                            {gs.displayName}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+
+                  <label className="block text-xs text-[#d4bec5]">
+                    Caracteres personalizados (desenha pétalas com o nome dela!)
                     <input
                       type="text"
-                      maxLength={40}
-                      value={draft.bouquet.tagText ?? ''}
+                      maxLength={120}
+                      value={draft.visual.customGlyphText ?? ''}
                       onChange={(e) => {
                         setDraft({
                           ...draft,
-                          bouquet: { ...draft.bouquet, tagText: e.target.value },
+                          visual: { ...draft.visual, customGlyphText: e.target.value },
                         });
                       }}
-                      placeholder="para você"
-                      className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
+                      placeholder="Opcional — ex.: amo voce"
+                      className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 font-mono text-xs text-[#f5ecee]"
                     />
                   </label>
-                </section>
-              </>
-            )}
 
-            {/* TAB: LETTER */}
-            {activeTab === 'letter' && (
-              <div className="space-y-4">
-                <div className="grid grid-cols-2 gap-3">
-                  <label className="text-xs text-[#d4bec5]">
-                    Cor do Envelope
+                  <label className="block text-xs text-[#d4bec5]">
+                    Intensidade de pétalas flutuantes: {draft.visual.particleIntensity.toFixed(1)}
                     <input
-                      type="color"
-                      value={draft.letter.envelopeColor}
+                      type="range"
+                      min={0.2}
+                      max={2}
+                      step={0.1}
+                      value={draft.visual.particleIntensity}
                       onChange={(e) => {
                         setDraft({
                           ...draft,
-                          letter: { ...draft.letter, envelopeColor: e.target.value },
-                        });
-                      }}
-                      className="mt-1 h-9 w-full cursor-pointer rounded-lg border border-[#2c2026] bg-[#0a0709] p-1"
-                    />
-                  </label>
-                  <label className="text-xs text-[#d4bec5]">
-                    Lacre de Cera
-                    <select
-                      value={draft.letter.sealSlug}
-                      onChange={(e) => {
-                        setDraft({
-                          ...draft,
-                          letter: { ...draft.letter, sealSlug: e.target.value },
-                        });
-                      }}
-                      className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
-                    >
-                      {seals.map((seal) => (
-                        <option key={seal.slug} value={seal.slug}>
-                          {seal.displayName}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-
-                <label className="block text-xs text-[#d4bec5]">
-                  Frase de abertura
-                  <input
-                    type="text"
-                    maxLength={120}
-                    value={draft.letter.openingLine ?? ''}
-                    onChange={(e) => {
-                      setDraft({
-                        ...draft,
-                        letter: { ...draft.letter, openingLine: e.target.value },
-                      });
-                    }}
-                    placeholder="Flores reais murcham. Estas não."
-                    className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
-                  />
-                </label>
-
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono text-[11px] tracking-widest text-[#b89fa7] uppercase">
-                      Páginas da Carta ({draft.letter.pages.length})
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (draft.letter.pages.length >= 12) return;
-                        setDraft({
-                          ...draft,
-                          letter: {
-                            ...draft.letter,
-                            pages: [...draft.letter.pages, 'Mais uma página para você...'],
+                          visual: {
+                            ...draft.visual,
+                            particleIntensity: Number(e.target.value),
                           },
                         });
                       }}
-                      className="flex items-center gap-1 rounded-lg border border-[#2c2026] px-2 py-1 text-[11px] text-[#ff9bb3] hover:border-[#e8436d]"
-                    >
-                      <Plus className="h-3 w-3" /> Página
-                    </button>
+                      className="mt-1 w-full accent-[#e8436d]"
+                    />
+                  </label>
+
+                  <label className="flex cursor-pointer items-center justify-between rounded-xl border border-[#2c2026] bg-[#150e13] px-4 py-3">
+                    <div>
+                      <p className="text-xs font-medium text-[#f5ecee]">Painel de Código Vivo</p>
+                      <p className="text-[11px] text-[#9f868f]">
+                        Mostra o código dinâmico da cena rolando no rodapé
+                      </p>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={draft.visual.showLiveCode}
+                      onChange={(e) => {
+                        setDraft({
+                          ...draft,
+                          visual: { ...draft.visual, showLiveCode: e.target.checked },
+                        });
+                      }}
+                      className="h-4 w-4 accent-[#e8436d]"
+                    />
+                  </label>
+                </div>
+              )}
+
+              {/* TAB: MUSIC */}
+              {activeTab === 'music' && (
+                <div className="space-y-4">
+                  {draft.music !== null && draft.music !== undefined && (
+                    <div className="space-y-3 rounded-xl border border-[#e8436d]/30 bg-[#181016] p-3">
+                      <div className="flex items-center justify-between">
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-medium text-[#f5ecee]">
+                            {draft.music.title}
+                          </p>
+                          <p className="truncate text-[11px] text-[#b89fa7]">
+                            {draft.music.artist}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDraft({ ...draft, music: null });
+                          }}
+                          className="shrink-0 text-xs text-[#ff9bb3] hover:underline"
+                        >
+                          remover
+                        </button>
+                      </div>
+
+                      <SpotifyEmbed
+                        trackId={draft.music.trackId}
+                        startAtSeconds={activeMusicStart}
+                        compact={true}
+                      />
+
+                      <div className="space-y-2 rounded-lg border border-[#2c2026] bg-[#0e090c] p-2.5">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-[#d4bec5]">Trecho inicial da música</span>
+                          <span className="font-mono font-medium text-[#ff9bb3]">
+                            {formatSeconds(activeMusicStart)}
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={300}
+                          step={1}
+                          value={Math.min(300, activeMusicStart)}
+                          onChange={(e) => {
+                            handleUpdateMusicStart(Number(e.target.value));
+                          }}
+                          className="w-full accent-[#e8436d]"
+                        />
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {[0, 30, 45, 60, 90, 120].map((sec) => (
+                            <button
+                              key={sec}
+                              type="button"
+                              onClick={() => {
+                                handleUpdateMusicStart(sec);
+                              }}
+                              className={`rounded-md border px-2 py-0.5 font-mono text-[10px] transition ${
+                                activeMusicStart === sec
+                                  ? 'border-[#e8436d] bg-[#e8436d]/20 text-[#ffb3c6]'
+                                  : 'border-[#2c2026] text-[#b89fa7] hover:border-[#e8436d]/60'
+                              }`}
+                            >
+                              {formatSeconds(sec)}
+                            </button>
+                          ))}
+                          <input
+                            type="number"
+                            min={0}
+                            max={3600}
+                            value={activeMusicStart}
+                            onChange={(e) => {
+                              handleUpdateMusicStart(Number(e.target.value));
+                            }}
+                            title="Segundos exatos"
+                            className="ml-auto w-16 rounded-md border border-[#2c2026] bg-[#0a0709] px-1.5 py-0.5 text-center font-mono text-[10px] text-[#f5ecee]"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-2">
+                    <h2 className="font-mono text-[10px] tracking-widest text-[#b89fa7] uppercase">
+                      Buscar no Spotify
+                    </h2>
+                    {!spotifyConfigured && (
+                      <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-2.5 text-[11px] text-amber-200">
+                        As credenciais do Spotify ainda não estão configuradas no servidor — você já
+                        pode colar o link de qualquer faixa abaixo!
+                      </p>
+                    )}
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={spotifyQuery}
+                        onChange={(e) => {
+                          setSpotifyQuery(e.target.value);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            void handleSpotifySearch();
+                          }
+                        }}
+                        placeholder="Ex.: Golden Hour, All of Me..."
+                        className="flex-1 rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
+                      />
+                      <button
+                        type="button"
+                        disabled={!spotifyConfigured || spotifySearching}
+                        onClick={() => {
+                          void handleSpotifySearch();
+                        }}
+                        className="flex items-center gap-1 rounded-xl bg-[#e8436d] px-3 py-2 text-xs font-medium text-white disabled:opacity-40"
+                      >
+                        <Search className="h-3.5 w-3.5" />
+                        Buscar
+                      </button>
+                    </div>
+
+                    <div className="space-y-2">
+                      {spotifyResults.map((track) => (
+                        <button
+                          key={track.trackId}
+                          type="button"
+                          onClick={() => {
+                            setDraft({
+                              ...draft,
+                              music: { ...track, startAtSeconds: 0 },
+                            });
+                            showToast(`Trilha selecionada: ${track.title}`);
+                          }}
+                          className="flex w-full items-center gap-3 rounded-xl border border-[#2c2026] bg-[#140e12] p-2 text-left transition hover:border-[#e8436d]"
+                        >
+                          {track.albumArtUrl ? (
+                            <img
+                              src={track.albumArtUrl}
+                              alt={track.title}
+                              className="h-10 w-10 rounded-lg object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#231820] text-[#ff9bb3]">
+                              <Music className="h-4 w-4" />
+                            </div>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-xs font-medium text-[#f5ecee]">
+                              {track.title}
+                            </p>
+                            <p className="truncate text-[11px] text-[#9f868f]">{track.artist}</p>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                  {draft.letter.pages.map((page, index) => (
-                    <div key={index} className="space-y-1">
-                      <div className="flex items-center justify-between text-[11px] text-[#9f868f]">
-                        <span>Página {index + 1}</span>
-                        {draft.letter.pages.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() => {
+
+                  <div className="space-y-2 border-t border-[#2c2026] pt-4">
+                    <h2 className="font-mono text-[10px] tracking-widest text-[#b89fa7] uppercase">
+                      Ou colar link/ID do Spotify
+                    </h2>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={manualTrackUrl}
+                        onChange={(e) => {
+                          setManualTrackUrl(e.target.value);
+                        }}
+                        placeholder="https://open.spotify.com/track/..."
+                        className="flex-1 rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAttachManualSpotify}
+                        className="rounded-xl border border-[#2c2026] bg-[#181116] px-3 py-2 text-xs text-[#f5ecee] hover:border-[#e8436d]"
+                      >
+                        Anexar
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* TAB: CATALOG LAB */}
+              {activeTab === 'catalog' && (
+                <CatalogLabPanel
+                  catalog={catalog}
+                  onCatalogChange={setCatalog}
+                  onPreviewFlower={(species, palSlug) => {
+                    setLabPreview({ species, paletteSlug: palSlug });
+                  }}
+                  onToast={showToast}
+                  onError={(msg) => {
+                    setError(msg);
+                  }}
+                />
+              )}
+
+              {/* TAB: SHARE & SAVED GIFTS */}
+              {activeTab === 'share' && (
+                <div className="space-y-5">
+                  <div className="space-y-3">
+                    <label className="block text-xs text-[#d4bec5]">
+                      Título do Presente
+                      <input
+                        type="text"
+                        maxLength={120}
+                        value={draft.title}
+                        onChange={(e) => {
+                          setDraft({ ...draft, title: e.target.value });
+                        }}
+                        className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
+                      />
+                    </label>
+                    <label className="block text-xs text-[#d4bec5]">
+                      Para quem é (nome)
+                      <input
+                        type="text"
+                        maxLength={80}
+                        value={draft.recipientName ?? ''}
+                        onChange={(e) => {
+                          setDraft({ ...draft, recipientName: e.target.value });
+                        }}
+                        placeholder="Ex.: Amor"
+                        className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
+                      />
+                    </label>
+
+                    <label className="block text-xs text-[#d4bec5]">
+                      Privacidade do Link
+                      <select
+                        value={draft.accessControl.mode}
+                        onChange={(e) => {
+                          const mode = e.target.value as 'link_only' | 'passcode';
+                          setDraft({
+                            ...draft,
+                            accessControl:
+                              mode === 'passcode'
+                                ? {
+                                    mode: 'passcode',
+                                    promptQuestion: 'Onde foi nosso primeiro encontro?',
+                                    passcode: '',
+                                    maxAttempts: 5,
+                                  }
+                                : { mode: 'link_only' },
+                          });
+                        }}
+                        className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
+                      >
+                        <option value="link_only">Acesso direto pelo link secreto</option>
+                        <option value="passcode">Protegido por pergunta secreta / PIN</option>
+                      </select>
+                    </label>
+
+                    {draft.accessControl.mode === 'passcode' && (
+                      <div className="space-y-2.5 rounded-xl border border-[#2c2026] bg-[#140e12] p-3">
+                        <label className="block text-xs text-[#d4bec5]">
+                          Pergunta secreta
+                          <input
+                            type="text"
+                            value={draft.accessControl.promptQuestion}
+                            onChange={(e) => {
+                              if (draft.accessControl.mode !== 'passcode') return;
                               setDraft({
                                 ...draft,
-                                letter: {
-                                  ...draft.letter,
-                                  pages: draft.letter.pages.filter((_, i) => i !== index),
+                                accessControl: {
+                                  ...draft.accessControl,
+                                  promptQuestion: e.target.value,
                                 },
                               });
                             }}
-                            className="text-[#ff9bb3] hover:underline"
-                          >
-                            remover
-                          </button>
-                        )}
-                      </div>
-                      <textarea
-                        rows={4}
-                        maxLength={1200}
-                        value={page}
-                        onChange={(e) => {
-                          const nextPages = draft.letter.pages.map((p, i) =>
-                            i === index ? e.target.value : p,
-                          );
-                          setDraft({
-                            ...draft,
-                            letter: { ...draft.letter, pages: nextPages },
-                          });
-                        }}
-                        className="w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee] outline-none focus:border-[#e8436d]"
-                      />
-                    </div>
-                  ))}
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <label className="text-xs text-[#d4bec5]">
-                    Frase final
-                    <input
-                      type="text"
-                      maxLength={120}
-                      value={draft.letter.closingLine ?? ''}
-                      onChange={(e) => {
-                        setDraft({
-                          ...draft,
-                          letter: { ...draft.letter, closingLine: e.target.value },
-                        });
-                      }}
-                      className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
-                    />
-                  </label>
-                  <label className="text-xs text-[#d4bec5]">
-                    Assinatura
-                    <input
-                      type="text"
-                      maxLength={80}
-                      value={draft.letter.signature ?? ''}
-                      onChange={(e) => {
-                        setDraft({
-                          ...draft,
-                          letter: { ...draft.letter, signature: e.target.value },
-                        });
-                      }}
-                      placeholder="Seu nome"
-                      className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
-                    />
-                  </label>
-                </div>
-
-                <label className="block text-xs text-[#d4bec5]">
-                  Velocidade de digitação: {draft.letter.typewriterSpeedMs}ms/caractere
-                  <input
-                    type="range"
-                    min={15}
-                    max={140}
-                    value={draft.letter.typewriterSpeedMs}
-                    onChange={(e) => {
-                      setDraft({
-                        ...draft,
-                        letter: { ...draft.letter, typewriterSpeedMs: Number(e.target.value) },
-                      });
-                    }}
-                    className="mt-1 w-full accent-[#e8436d]"
-                  />
-                </label>
-              </div>
-            )}
-
-            {/* TAB: VISUAL */}
-            {activeTab === 'visual' && (
-              <div className="space-y-4">
-                <label className="block text-xs text-[#d4bec5]">
-                  Experiência / Cena
-                  <select
-                    value={draft.sceneTemplateSlug}
-                    onChange={(e) => {
-                      setDraft({ ...draft, sceneTemplateSlug: e.target.value });
-                    }}
-                    className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
-                  >
-                    {sceneTemplates.map((tpl) => (
-                      <option key={tpl.slug} value={tpl.slug}>
-                        {tpl.displayName}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <label className="text-xs text-[#d4bec5]">
-                    Modo Gráfico
-                    <select
-                      value={draft.visual.renderMode}
-                      onChange={(e) => {
-                        setDraft({
-                          ...draft,
-                          visual: {
-                            ...draft.visual,
-                            renderMode: e.target.value as GiftRenderMode,
-                          },
-                        });
-                      }}
-                      className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
-                    >
-                      <option value="ascii-3d">ASCII 3D</option>
-                      <option value="particles">Partículas</option>
-                      <option value="hybrid">Híbrido (ASCII + Glow)</option>
-                    </select>
-                  </label>
-
-                  <label className="text-xs text-[#d4bec5]">
-                    Formato
-                    <select
-                      value={draft.visual.aspectPreset}
-                      onChange={(e) => {
-                        setDraft({
-                          ...draft,
-                          visual: {
-                            ...draft.visual,
-                            aspectPreset: e.target.value as GiftAspectPreset,
-                          },
-                        });
-                      }}
-                      className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
-                    >
-                      <option value="9:16">9:16 (Reels / Celular)</option>
-                      <option value="1:1">1:1 (Quadrado)</option>
-                      <option value="16:9">16:9 (Desktop)</option>
-                    </select>
-                  </label>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <label className="text-xs text-[#d4bec5]">
-                    Paleta Global
-                    <select
-                      value={draft.visual.paletteSlug}
-                      onChange={(e) => {
-                        setDraft({
-                          ...draft,
-                          visual: { ...draft.visual, paletteSlug: e.target.value },
-                        });
-                      }}
-                      className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
-                    >
-                      {palettes.map((pal) => (
-                        <option key={pal.slug} value={pal.slug}>
-                          {pal.displayName}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="text-xs text-[#d4bec5]">
-                    Conjunto ASCII
-                    <select
-                      value={draft.visual.glyphSetSlug}
-                      onChange={(e) => {
-                        setDraft({
-                          ...draft,
-                          visual: { ...draft.visual, glyphSetSlug: e.target.value },
-                        });
-                      }}
-                      className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
-                    >
-                      {glyphSets.map((gs) => (
-                        <option key={gs.slug} value={gs.slug}>
-                          {gs.displayName}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-
-                <label className="block text-xs text-[#d4bec5]">
-                  Caracteres personalizados (ex.: nome dela para desenhar as pétalas)
-                  <input
-                    type="text"
-                    maxLength={120}
-                    value={draft.visual.customGlyphText ?? ''}
-                    onChange={(e) => {
-                      setDraft({
-                        ...draft,
-                        visual: { ...draft.visual, customGlyphText: e.target.value },
-                      });
-                    }}
-                    placeholder="Opcional — ex.: amo voce"
-                    className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 font-mono text-xs text-[#f5ecee]"
-                  />
-                </label>
-
-                <label className="block text-xs text-[#d4bec5]">
-                  Intensidade de pétalas flutuantes: {draft.visual.particleIntensity.toFixed(1)}
-                  <input
-                    type="range"
-                    min={0.2}
-                    max={2}
-                    step={0.1}
-                    value={draft.visual.particleIntensity}
-                    onChange={(e) => {
-                      setDraft({
-                        ...draft,
-                        visual: {
-                          ...draft.visual,
-                          particleIntensity: Number(e.target.value),
-                        },
-                      });
-                    }}
-                    className="mt-1 w-full accent-[#e8436d]"
-                  />
-                </label>
-
-                <label className="flex cursor-pointer items-center justify-between rounded-xl border border-[#2c2026] bg-[#150e13] px-4 py-3">
-                  <div>
-                    <p className="text-xs font-medium text-[#f5ecee]">Painel de Código Vivo</p>
-                    <p className="text-[11px] text-[#9f868f]">
-                      Mostra o código dinâmico da cena rolando no rodapé
-                    </p>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={draft.visual.showLiveCode}
-                    onChange={(e) => {
-                      setDraft({
-                        ...draft,
-                        visual: { ...draft.visual, showLiveCode: e.target.checked },
-                      });
-                    }}
-                    className="h-4 w-4 accent-[#e8436d]"
-                  />
-                </label>
-              </div>
-            )}
-
-            {/* TAB: MUSIC */}
-            {activeTab === 'music' && (
-              <div className="space-y-4">
-                {draft.music !== null && draft.music !== undefined && (
-                  <div className="space-y-2 rounded-xl border border-[#e8436d]/30 bg-[#181016] p-3">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <p className="text-xs font-medium text-[#f5ecee]">{draft.music.title}</p>
-                        <p className="text-[11px] text-[#b89fa7]">{draft.music.artist}</p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDraft({ ...draft, music: null });
-                        }}
-                        className="text-xs text-[#ff9bb3] hover:underline"
-                      >
-                        remover
-                      </button>
-                    </div>
-                    <SpotifyEmbed trackId={draft.music.trackId} compact={true} />
-                  </div>
-                )}
-
-                <div className="space-y-2">
-                  <h2 className="font-mono text-[11px] tracking-widest text-[#b89fa7] uppercase">
-                    Buscar no Spotify
-                  </h2>
-                  {!spotifyConfigured && (
-                    <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-2.5 text-[11px] text-amber-200">
-                      As credenciais do Spotify ainda não estão configuradas no servidor — você já
-                      pode colar o link de qualquer faixa abaixo!
-                    </p>
-                  )}
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={spotifyQuery}
-                      onChange={(e) => {
-                        setSpotifyQuery(e.target.value);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          void handleSpotifySearch();
-                        }
-                      }}
-                      placeholder="Ex.: Golden Hour, All of Me..."
-                      className="flex-1 rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
-                    />
-                    <button
-                      type="button"
-                      disabled={!spotifyConfigured || spotifySearching}
-                      onClick={() => {
-                        void handleSpotifySearch();
-                      }}
-                      className="flex items-center gap-1 rounded-xl bg-[#e8436d] px-3 py-2 text-xs font-medium text-white disabled:opacity-40"
-                    >
-                      <Search className="h-3.5 w-3.5" />
-                      Buscar
-                    </button>
-                  </div>
-
-                  <div className="space-y-2">
-                    {spotifyResults.map((track) => (
-                      <button
-                        key={track.trackId}
-                        type="button"
-                        onClick={() => {
-                          setDraft({ ...draft, music: track });
-                          showToast(`Trilha selecionada: ${track.title}`);
-                        }}
-                        className="flex w-full items-center gap-3 rounded-xl border border-[#2c2026] bg-[#140e12] p-2 text-left transition hover:border-[#e8436d]"
-                      >
-                        {track.albumArtUrl ? (
-                          <img
-                            src={track.albumArtUrl}
-                            alt={track.title}
-                            className="h-10 w-10 rounded-lg object-cover"
+                            className="mt-1 w-full rounded-lg border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
                           />
-                        ) : (
-                          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#231820] text-[#ff9bb3]">
-                            <Music className="h-4 w-4" />
+                        </label>
+                        <label className="block text-xs text-[#d4bec5]">
+                          Resposta / PIN
+                          <div className="relative mt-1">
+                            <input
+                              type={showPasscode ? 'text' : 'password'}
+                              value={draft.accessControl.passcode}
+                              onChange={(e) => {
+                                if (draft.accessControl.mode !== 'passcode') return;
+                                setDraft({
+                                  ...draft,
+                                  accessControl: {
+                                    ...draft.accessControl,
+                                    passcode: e.target.value,
+                                  },
+                                });
+                              }}
+                              placeholder="Mínimo 2 caracteres"
+                              className="w-full rounded-lg border border-[#2c2026] bg-[#0a0709] py-2 pr-10 pl-3 text-xs text-[#f5ecee]"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowPasscode((prev) => !prev);
+                              }}
+                              className="absolute top-1/2 right-2 -translate-y-1/2 text-[#9f868f] hover:text-white"
+                            >
+                              {showPasscode ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                            </button>
                           </div>
+                        </label>
+                      </div>
+                    )}
+                  </div>
+
+                  {shareUrl !== null && (
+                    <div className="space-y-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3">
+                      <p className="flex items-center gap-1.5 text-xs font-medium text-emerald-200">
+                        <Heart className="h-3.5 w-3.5 fill-current" /> Link pronto para enviar
+                      </p>
+                      <p className="truncate font-mono text-[11px] text-[#e8f5ee]">{shareUrl}</p>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void handleCopyShareLink();
+                          }}
+                          className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-emerald-600/80 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-600"
+                        >
+                          {copiedLink ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                          {copiedLink ? 'Copiado!' : 'Copiar'}
+                        </button>
+                        {whatsappUrl !== null && (
+                          <a
+                            href={whatsappUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="flex items-center gap-1 rounded-lg bg-[#25d366]/20 px-3 py-1.5 text-xs text-[#9df5be] hover:bg-[#25d366]/30"
+                          >
+                            <MessageCircle className="h-3.5 w-3.5" /> WhatsApp
+                          </a>
                         )}
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-xs font-medium text-[#f5ecee]">
-                            {track.title}
-                          </p>
-                          <p className="truncate text-[11px] text-[#9f868f]">{track.artist}</p>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                        <a
+                          href={shareUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="flex items-center gap-1 rounded-lg border border-emerald-500/40 px-3 py-1.5 text-xs text-emerald-100 hover:bg-emerald-500/20"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" /> Abrir
+                        </a>
+                      </div>
 
-                <div className="space-y-2 border-t border-[#2c2026] pt-4">
-                  <h2 className="font-mono text-[11px] tracking-widest text-[#b89fa7] uppercase">
-                    Ou colar link/ID do Spotify
-                  </h2>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={manualTrackUrl}
-                      onChange={(e) => {
-                        setManualTrackUrl(e.target.value);
-                      }}
-                      placeholder="https://open.spotify.com/track/..."
-                      className="flex-1 rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleAttachManualSpotify}
-                      className="rounded-xl border border-[#2c2026] bg-[#181116] px-3 py-2 text-xs text-[#f5ecee] hover:border-[#e8436d]"
-                    >
-                      Anexar
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* TAB: SHARE & SAVED GIFTS */}
-            {activeTab === 'share' && (
-              <div className="space-y-5">
-                <div className="space-y-3">
-                  <label className="block text-xs text-[#d4bec5]">
-                    Título do Presente
-                    <input
-                      type="text"
-                      maxLength={120}
-                      value={draft.title}
-                      onChange={(e) => {
-                        setDraft({ ...draft, title: e.target.value });
-                      }}
-                      className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
-                    />
-                  </label>
-                  <label className="block text-xs text-[#d4bec5]">
-                    Para quem é (nome)
-                    <input
-                      type="text"
-                      maxLength={80}
-                      value={draft.recipientName ?? ''}
-                      onChange={(e) => {
-                        setDraft({ ...draft, recipientName: e.target.value });
-                      }}
-                      placeholder="Ex.: Amor"
-                      className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
-                    />
-                  </label>
-
-                  <label className="block text-xs text-[#d4bec5]">
-                    Privacidade do Link
-                    <select
-                      value={draft.accessControl.mode}
-                      onChange={(e) => {
-                        const mode = e.target.value as 'link_only' | 'passcode';
-                        setDraft({
-                          ...draft,
-                          accessControl:
-                            mode === 'passcode'
-                              ? {
-                                  mode: 'passcode',
-                                  promptQuestion: 'Onde foi nosso primeiro encontro?',
-                                  passcode: '',
-                                  maxAttempts: 5,
-                                }
-                              : { mode: 'link_only' },
-                        });
-                      }}
-                      className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
-                    >
-                      <option value="link_only">Acesso direto pelo link secreto</option>
-                      <option value="passcode">Protegido por pergunta secreta / PIN</option>
-                    </select>
-                  </label>
-
-                  {draft.accessControl.mode === 'passcode' && (
-                    <div className="space-y-2.5 rounded-xl border border-[#2c2026] bg-[#140e12] p-3">
-                      <label className="block text-xs text-[#d4bec5]">
-                        Pergunta secreta
-                        <input
-                          type="text"
-                          value={draft.accessControl.promptQuestion}
-                          onChange={(e) => {
-                            if (draft.accessControl.mode !== 'passcode') return;
-                            setDraft({
-                              ...draft,
-                              accessControl: {
-                                ...draft.accessControl,
-                                promptQuestion: e.target.value,
-                              },
-                            });
+                      <div className="flex flex-col items-center gap-2 border-t border-emerald-500/20 pt-3">
+                        <QrCodeSvg value={shareUrl} size={148} />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            downloadBlob(buildQrSvgBlob(shareUrl), 'digital-flowers-qr.svg');
+                            showToast('QR Code SVG baixado!');
                           }}
-                          className="mt-1 w-full rounded-lg border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
-                        />
-                      </label>
-                      <label className="block text-xs text-[#d4bec5]">
-                        Resposta / PIN
-                        <input
-                          type="text"
-                          value={draft.accessControl.passcode}
-                          onChange={(e) => {
-                            if (draft.accessControl.mode !== 'passcode') return;
-                            setDraft({
-                              ...draft,
-                              accessControl: {
-                                ...draft.accessControl,
-                                passcode: e.target.value,
-                              },
-                            });
-                          }}
-                          placeholder="Mínimo 2 caracteres"
-                          className="mt-1 w-full rounded-lg border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
-                        />
-                      </label>
+                          className="flex items-center gap-1 text-[11px] text-emerald-200 hover:underline"
+                        >
+                          <Download className="h-3 w-3" /> Baixar QR Code (SVG)
+                        </button>
+                      </div>
                     </div>
                   )}
-                </div>
 
-                {shareUrl !== null && (
-                  <div className="space-y-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3">
-                    <p className="flex items-center gap-1.5 text-xs font-medium text-emerald-200">
-                      <Heart className="h-3.5 w-3.5 fill-current" /> Link pronto para enviar
-                    </p>
-                    <p className="truncate font-mono text-[11px] text-[#e8f5ee]">{shareUrl}</p>
-                    <div className="flex gap-2">
+                  <div className="space-y-2 border-t border-[#2c2026] pt-4">
+                    <div className="flex items-center justify-between">
+                      <h2 className="font-mono text-[10px] tracking-widest text-[#b89fa7] uppercase">
+                        Presentes Salvos ({gifts.length})
+                      </h2>
                       <button
                         type="button"
                         onClick={() => {
-                          void handleCopyShareLink();
+                          setActiveGiftId(null);
+                          setActiveShareToken(null);
+                          setDraft(createInitialGiftDraft(catalog));
                         }}
-                        className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-emerald-600/80 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-600"
+                        className="text-[11px] text-[#ff9bb3] hover:underline"
                       >
-                        {copiedLink ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                        {copiedLink ? 'Copiado!' : 'Copiar Link'}
+                        + novo
                       </button>
-                      <a
-                        href={shareUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center gap-1 rounded-lg border border-emerald-500/40 px-3 py-1.5 text-xs text-emerald-100 hover:bg-emerald-500/20"
-                      >
-                        <ExternalLink className="h-3.5 w-3.5" /> Abrir
-                      </a>
                     </div>
-                  </div>
-                )}
-
-                <div className="space-y-2 border-t border-[#2c2026] pt-4">
-                  <div className="flex items-center justify-between">
-                    <h2 className="font-mono text-[11px] tracking-widest text-[#b89fa7] uppercase">
-                      Presentes Salvos ({gifts.length})
-                    </h2>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveGiftId(null);
-                        setActiveShareToken(null);
-                        setDraft(createInitialGiftDraft(catalog));
-                      }}
-                      className="text-[11px] text-[#ff9bb3] hover:underline"
-                    >
-                      + novo
-                    </button>
-                  </div>
-                  {gifts.length === 0 ? (
-                    <p className="text-xs text-[#8f767f]">Nenhum presente salvo ainda.</p>
-                  ) : (
-                    <div className="space-y-2">
-                      {gifts.map((gift) => (
-                        <div
-                          key={gift.id}
-                          className={`flex items-center justify-between rounded-xl border p-2.5 ${
-                            activeGiftId === gift.id
-                              ? 'border-[#e8436d] bg-[#1a1116]'
-                              : 'border-[#2c2026] bg-[#130d11]'
-                          }`}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => {
-                              handleLoadGift(gift);
-                            }}
-                            className="min-w-0 flex-1 text-left"
+                    {gifts.length === 0 ? (
+                      <p className="text-xs text-[#8f767f]">Nenhum presente salvo ainda.</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {gifts.map((gift) => (
+                          <div
+                            key={gift.id}
+                            className={`flex items-center justify-between rounded-xl border p-2.5 ${
+                              activeGiftId === gift.id
+                                ? 'border-[#e8436d] bg-[#1a1116]'
+                                : 'border-[#2c2026] bg-[#130d11]'
+                            }`}
                           >
-                            <p className="truncate text-xs font-medium text-[#f5ecee]">
-                              {gift.title}
-                            </p>
-                            <p className="font-mono text-[10px] text-[#9f868f]">
-                              {gift.status} · aberturas: {gift.metrics.openedCount}
-                            </p>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              void handleDeleteGift(gift.id);
-                            }}
-                            className="ml-2 rounded-lg p-1.5 text-[#9f868f] hover:bg-[#2c2026] hover:text-[#ff9bb3]"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleLoadGift(gift);
+                              }}
+                              className="min-w-0 flex-1 text-left"
+                            >
+                              <p className="truncate text-xs font-medium text-[#f5ecee]">
+                                {gift.title}
+                              </p>
+                              <p className="font-mono text-[10px] text-[#9f868f]">
+                                {gift.status} · aberturas: {gift.metrics.openedCount}
+                              </p>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void handleDeleteGift(gift.id);
+                              }}
+                              className="ml-2 rounded-lg p-1.5 text-[#9f868f] hover:bg-[#2c2026] hover:text-[#ff9bb3]"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
+              )}
+            </div>
+          </aside>
+        )}
+
+        {/* Right Live Preview Stage — generous responsive framing */}
+        <section className="flex min-h-[60vh] flex-col bg-[#070508] lg:h-[calc(100vh-53px)]">
+          {/* Top viewport pills */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#2c2026]/60 px-4 py-2">
+            <div className="flex items-center gap-1">
+              {(['fill', '9:16', '1:1', '16:9'] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => {
+                    setViewportMode(mode);
+                  }}
+                  className={`rounded-lg px-2.5 py-1 font-mono text-[10px] transition ${
+                    viewportMode === mode
+                      ? 'bg-[#e8436d] text-white'
+                      : 'text-[#b89fa7] hover:bg-[#1a1116] hover:text-white'
+                  }`}
+                >
+                  {mode === 'fill' ? 'Preencher' : mode}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="hidden font-mono text-[10px] text-[#7f6770] sm:inline">
+                clique na tela para soltar pétalas · arraste para girar
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setSimulateSeal((prev) => !prev);
+                }}
+                className={`rounded-lg border px-2.5 py-1 font-mono text-[10px] transition ${
+                  simulateSeal
+                    ? 'border-[#e8436d] bg-[#e8436d]/15 text-[#ffb3c6]'
+                    : 'border-[#2c2026] text-[#b89fa7] hover:border-[#e8436d]'
+                }`}
+              >
+                {simulateSeal ? 'Simulando lacre' : 'Simular abertura'}
+              </button>
+            </div>
+          </div>
+
+          <div className="relative flex flex-1 items-center justify-center overflow-hidden p-2 sm:p-4">
+            {sceneInput !== null && (
+              <div
+                className={`relative overflow-hidden rounded-2xl border border-[#2c2026] shadow-[0_0_80px_rgba(232,67,109,0.12)] ${stageFrameClass}`}
+              >
+                <SceneCanvas
+                  sceneInput={sceneInput}
+                  playing={playing}
+                  waitForSealInteraction={simulateSeal}
+                  rendererRef={rendererRef}
+                  onSnapshot={handleSnapshot}
+                  className="h-full w-full"
+                />
+                {simulateSeal && snapshot?.stage === 'sealed' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      rendererRef.current?.triggerSealOpen();
+                    }}
+                    className="absolute bottom-14 left-1/2 -translate-x-1/2 rounded-full border border-[#ff9bb3]/60 bg-[#1a0d14]/90 px-5 py-2 text-xs font-medium text-[#fff0f4] shadow-[0_0_24px_rgba(232,67,109,0.45)]"
+                  >
+                    Toque para abrir o lacre
+                  </button>
+                )}
               </div>
             )}
           </div>
-        </aside>
 
-        {/* Right Live Preview Stage */}
-        <section className="flex flex-col items-center justify-center gap-4 bg-[#070508] p-4 sm:p-6">
-          {sceneInput !== null && (
-            <div className={`relative overflow-hidden rounded-2xl border border-[#2c2026] shadow-[0_0_80px_rgba(232,67,109,0.12)] ${aspectClass}`}>
-              <SceneCanvas
-                sceneInput={sceneInput}
-                playing={playing}
-                rendererRef={rendererRef}
-                onSnapshot={handleSnapshot}
-                className="h-full w-full"
-              />
-            </div>
-          )}
-
-          {/* Playback & Export Bar */}
-          <div className="flex w-full max-w-2xl flex-wrap items-center gap-3 rounded-2xl border border-[#2c2026] bg-[#120c10]/90 px-4 py-3 backdrop-blur-md">
+          {/* Bottom Playback & Export Bar */}
+          <div className="flex flex-wrap items-center gap-3 border-t border-[#2c2026]/80 bg-[#0d090c]/95 px-4 py-2.5 backdrop-blur-md">
             <button
               type="button"
               onClick={() => {
                 setPlaying((prev) => !prev);
               }}
-              className="flex h-8 w-8 items-center justify-center rounded-full bg-[#e8436d] text-white transition hover:bg-[#f0567d]"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#e8436d] text-white transition hover:bg-[#f0567d]"
               title={playing ? 'Pausar' : 'Reproduzir'}
             >
               {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
@@ -1365,13 +1733,13 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
               onClick={() => {
                 rendererRef.current?.reset();
               }}
-              className="flex h-8 w-8 items-center justify-center rounded-full border border-[#2c2026] text-[#d4bec5] hover:border-[#e8436d]"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#2c2026] text-[#d4bec5] hover:border-[#e8436d]"
               title="Reiniciar"
             >
               <RotateCcw className="h-3.5 w-3.5" />
             </button>
 
-            <div className="flex min-w-[140px] flex-1 flex-col gap-1">
+            <div className="flex min-w-[140px] flex-1 flex-col gap-0.5">
               <input
                 type="range"
                 min={0}

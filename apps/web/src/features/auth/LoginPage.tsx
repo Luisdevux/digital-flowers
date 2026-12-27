@@ -1,5 +1,5 @@
 import type { UserPublicDto } from '@digital-flowers/domain';
-import { Flower2, Lock, Sparkles } from 'lucide-react';
+import { Eye, EyeOff, Flower2, Lock, Sparkles } from 'lucide-react';
 import { type SubmitEvent, useState } from 'react';
 import { apiClient, ApiClientError } from '../../core/api-client';
 
@@ -10,6 +10,7 @@ export interface LoginPageProps {
 export function LoginPage({ onAuthenticated }: LoginPageProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -79,18 +80,31 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
             <label htmlFor="password" className="mb-1.5 block text-xs font-medium text-[#d4bec5]">
               Senha
             </label>
-            <input
-              id="password"
-              type="password"
-              required
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => {
-                setPassword(e.target.value);
-              }}
-              placeholder="••••••••••••"
-              className="w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-4 py-2.5 text-sm text-[#f5ecee] placeholder-[#6b555c] outline-none transition focus:border-[#e8436d]"
-            />
+            <div className="relative">
+              <input
+                id="password"
+                type={showPassword ? 'text' : 'password'}
+                required
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                }}
+                placeholder="••••••••••••"
+                className="w-full rounded-xl border border-[#2c2026] bg-[#0a0709] py-2.5 pr-11 pl-4 text-sm text-[#f5ecee] placeholder-[#6b555c] outline-none transition focus:border-[#e8436d]"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  setShowPassword((prev) => !prev);
+                }}
+                aria-label={showPassword ? 'Ocultar senha' : 'Ver senha'}
+                title={showPassword ? 'Ocultar senha' : 'Ver senha'}
+                className="absolute top-1/2 right-2.5 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-[#9f868f] transition hover:bg-[#1f151b] hover:text-[#f5ecee]"
+              >
+                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
           </div>
 
           {error !== null && (

@@ -76,13 +76,25 @@ export function SceneCanvas({
     }
   }, [playing]);
 
-  const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>): void => {
-    const renderer = internalRef.current;
-    if (renderer === null) return;
+  const toNormalized = (event: ReactPointerEvent<HTMLDivElement>): [number, number] => {
     const rect = event.currentTarget.getBoundingClientRect();
     const nx = ((event.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
     const ny = ((event.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
+    return [nx, ny];
+  };
+
+  const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    const renderer = internalRef.current;
+    if (renderer === null) return;
+    const [nx, ny] = toNormalized(event);
     renderer.setPointerOrbit(nx, ny);
+  };
+
+  const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    const renderer = internalRef.current;
+    if (renderer === null) return;
+    const [nx, ny] = toNormalized(event);
+    renderer.triggerPetalBurst(nx, ny);
   };
 
   const handlePointerLeave = (): void => {
@@ -93,8 +105,9 @@ export function SceneCanvas({
     <div
       ref={containerRef}
       onPointerMove={handlePointerMove}
+      onPointerDown={handlePointerDown}
       onPointerLeave={handlePointerLeave}
-      className={`relative overflow-hidden bg-[#040305] select-none ${className}`}
+      className={`relative cursor-pointer overflow-hidden bg-[#040305] select-none ${className}`}
     />
   );
 }
