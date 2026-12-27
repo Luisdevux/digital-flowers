@@ -42,7 +42,7 @@ export function createGlyphAtlasTexture(
   ctx.fillStyle = '#ffffff';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = `600 ${Math.round(cellSize * 0.72)}px "${glyphSet.fontFamily}", ui-monospace, monospace`;
+  ctx.font = `700 ${Math.round(cellSize * 0.78)}px "${glyphSet.fontFamily}", ui-monospace, monospace`;
 
   for (let i = 0; i < glyphCount; i += 1) {
     const ch = chars[i] ?? '*';

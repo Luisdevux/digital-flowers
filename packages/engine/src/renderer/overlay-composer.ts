@@ -98,17 +98,17 @@ export function renderSceneOverlay(options: OverlayRenderOptions): void {
     ctx.shadowBlur = 12;
     const captionY =
       snapshot.showClosingLine && snapshot.stage === 'bloomed'
-        ? input.visual.showLiveCode
-          ? height * 0.68
-          : height * 0.84
-        : height * 0.1;
+        ? height * 0.09
+        : height * 0.095;
     ctx.fillText(captionText, width * 0.5, captionY, width * 0.86);
     ctx.shadowBlur = 0;
   }
 
-  // Hanging gift tag anchored to ribbon during bouquet stages
+  // Hanging gift tag anchored to ribbon only on wrapped bouquets
   const tagText = input.tagText;
+  const wrapActive = (input.sceneTemplate.wrapEnabled ?? true) && input.sceneTemplate.supportsBouquet;
   const showTag =
+    wrapActive &&
     input.ribbon.hasTag &&
     tagText !== undefined &&
     tagText.length > 0 &&
