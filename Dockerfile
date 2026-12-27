@@ -1,5 +1,8 @@
 # Unified multi-stage ARM64 build for Digital Flowers (Fastify API + React SPA, no Nginx)
-# Stage 1: Fast native-host JS/TS compilation for all workspaces
+# All production dependencies are pure JavaScript (node:crypto scrypt instead of native argon2),
+# so build, prod-deps, and runtime smoke checks run natively on $BUILDPLATFORM — zero QEMU SIGILL.
+
+# Stage 1: Build all TypeScript & Vite workspaces
 FROM --platform=$BUILDPLATFORM node:22-alpine AS builder
 WORKDIR /app
 
@@ -9,7 +12,7 @@ COPY packages/engine/package.json ./packages/engine/
 COPY apps/api/package.json ./apps/api/
 COPY apps/web/package.json ./apps/web/
 
-RUN npm ci --ignore-scripts
+RUN npm ci
 
 COPY tsconfig.base.json ./
 COPY packages ./packages
@@ -25,11 +28,9 @@ ENV VITE_CSRF_COOKIE_NAME=$VITE_CSRF_COOKIE_NAME
 
 RUN npm run build
 
-# Stage 2: Clean production-only dependencies compiled natively for linux/arm64 (argon2 + mongodb@8 hoisted)
-FROM node:22-alpine AS prod-deps
+# Stage 2: Clean production-only dependencies + native-host runtime smoke check
+FROM --platform=$BUILDPLATFORM node:22-alpine AS prod-deps
 WORKDIR /app
-
-RUN apk add --no-cache python3 make g++
 
 COPY package.json package-lock.json ./
 COPY packages/domain/package.json ./packages/domain/
@@ -40,7 +41,14 @@ COPY apps/web/package.json ./apps/web/
 RUN npm ci --omit=dev --workspace=@digital-flowers/domain --workspace=@digital-flowers/api --include-workspace-root \
   && mkdir -p /app/packages/domain/node_modules /app/apps/api/node_modules
 
-# Stage 3: Minimal non-root runtime image
+COPY --from=builder /app/packages/domain/dist ./packages/domain/dist
+COPY --from=builder /app/apps/api/dist ./apps/api/dist
+COPY --from=builder /app/apps/web/dist ./apps/web/dist
+
+# Build-time smoke check from apps/api workspace (where mongodb@8 resides)
+RUN cd /app/apps/api && node -e "Promise.all([import('./dist/app.js'), import('mongodb'), import('fastify'), import('@fastify/static'), import('zod'), import('@digital-flowers/domain')]).then(() => console.log('RUNTIME_IMPORTS_OK'))"
+
+# Stage 3: Minimal non-root linux/arm64 runtime image (zero Node steps under QEMU)
 FROM node:22-alpine AS runner
 WORKDIR /app
 
@@ -53,14 +61,11 @@ COPY --from=prod-deps --chown=dfapp:nodejs /app/package.json ./package.json
 COPY --from=prod-deps --chown=dfapp:nodejs /app/node_modules ./node_modules
 COPY --from=prod-deps --chown=dfapp:nodejs /app/packages/domain/package.json ./packages/domain/package.json
 COPY --from=prod-deps --chown=dfapp:nodejs /app/packages/domain/node_modules ./packages/domain/node_modules
+COPY --from=prod-deps --chown=dfapp:nodejs /app/packages/domain/dist ./packages/domain/dist
 COPY --from=prod-deps --chown=dfapp:nodejs /app/apps/api/package.json ./apps/api/package.json
 COPY --from=prod-deps --chown=dfapp:nodejs /app/apps/api/node_modules ./apps/api/node_modules
-COPY --from=builder --chown=dfapp:nodejs /app/packages/domain/dist ./packages/domain/dist
-COPY --from=builder --chown=dfapp:nodejs /app/apps/api/dist ./apps/api/dist
-COPY --from=builder --chown=dfapp:nodejs /app/apps/web/dist ./apps/web/dist
-
-# Build-time smoke check: fail fast if any runtime dependency is missing from the final image
-RUN cd /app/apps/api && node -e "Promise.all([import('./dist/app.js'), import('mongodb'), import('fastify'), import('@fastify/static'), import('argon2'), import('zod'), import('@digital-flowers/domain')]).then(() => console.log('RUNTIME_IMPORTS_OK'))"
+COPY --from=prod-deps --chown=dfapp:nodejs /app/apps/api/dist ./apps/api/dist
+COPY --from=prod-deps --chown=dfapp:nodejs /app/apps/web/dist ./apps/web/dist
 
 USER dfapp
 
