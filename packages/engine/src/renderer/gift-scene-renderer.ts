@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { hexToRgb } from '../core/color.js';
 import { clamp01, hashStringToSeed } from '../core/random.js';
 import type { GiftSceneInput, PointCloudBuffer, TimelineSnapshot } from '../core/types.js';
 import { generateBouquetPoints } from '../geometry/bouquet-generator.js';
@@ -22,6 +23,22 @@ export interface GiftSceneRendererOptions {
   readonly pixelRatio?: number;
   readonly waitForSealInteraction?: boolean;
 }
+
+interface BurstParticle {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  life: number;
+  maxLife: number;
+  r: number;
+  g: number;
+  b: number;
+}
+
+const MAX_BURST_PARTICLES = 180;
 
 function buildBufferGeometry(cloud: PointCloudBuffer): THREE.BufferGeometry {
   const geometry = new THREE.BufferGeometry();
@@ -68,7 +85,16 @@ export class GiftSceneRenderer {
   private envelopeMaterials: THREE.ShaderMaterial[] = [];
   private flowerMaterial: THREE.ShaderMaterial | null = null;
   private ambientMaterial: THREE.ShaderMaterial | null = null;
-  private tagAnchorWorld = new THREE.Vector3(0.46, -0.84, 0.3);
+  private tagAnchorWorld = new THREE.Vector3(0.46, -0.78, 0.3);
+  private subjectCenterY = 0;
+  private autoCameraRadius = 3.9;
+
+  // Interactive petal burst buffer
+  private burstParticles: BurstParticle[] = [];
+  private burstGeometry: THREE.BufferGeometry | null = null;
+  private burstMaterial: THREE.PointsMaterial | null = null;
+  private burstPositions = new Float32Array(MAX_BURST_PARTICLES * 3);
+  private burstColors = new Float32Array(MAX_BURST_PARTICLES * 3);
 
   private currentInput: GiftSceneInput | null = null;
   private aspectPreset: GiftAspectPreset = '9:16';
@@ -122,25 +148,44 @@ export class GiftSceneRenderer {
     });
     webglRenderer.setClearColor(0x040305, 1);
     webglRenderer.toneMapping = THREE.ACESFilmicToneMapping;
-    webglRenderer.toneMappingExposure = 1.05;
+    webglRenderer.toneMappingExposure = 1.08;
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(42, aspectPresetToRatio(this.aspectPreset), 0.1, 100);
-    camera.position.set(0, 0.1, 4.4);
+    camera.position.set(0, 0.1, 3.8);
 
     const composer = new EffectComposer(webglRenderer);
     composer.addPass(new RenderPass(scene, camera));
-    const bloomPass = new UnrealBloomPass(new THREE.Vector2(540, 960), 0.58, 0.55, 0.18);
+    // Tuned velvety bloom so ASCII glyphs stay sharp & glowing without washing out
+    const bloomPass = new UnrealBloomPass(new THREE.Vector2(540, 960), 0.36, 0.42, 0.44);
     composer.addPass(bloomPass);
+
+    const burstGeometry = new THREE.BufferGeometry();
+    burstGeometry.setAttribute('position', new THREE.BufferAttribute(this.burstPositions, 3));
+    burstGeometry.setAttribute('color', new THREE.BufferAttribute(this.burstColors, 3));
+    burstGeometry.setDrawRange(0, 0);
+    const burstMaterial = new THREE.PointsMaterial({
+      size: 0.085,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const burstPoints = new THREE.Points(burstGeometry, burstMaterial);
+    scene.add(burstPoints);
 
     this.webglRenderer = webglRenderer;
     this.composer = composer;
     this.bloomPass = bloomPass;
     this.scene = scene;
     this.camera = camera;
+    this.burstGeometry = burstGeometry;
+    this.burstMaterial = burstMaterial;
 
     this.resizeObserver = new ResizeObserver(() => {
       this.handleResize();
+      this.renderFrame();
     });
     this.resizeObserver.observe(container);
     this.handleResize();
@@ -171,8 +216,39 @@ export class GiftSceneRenderer {
   }
 
   setPointerOrbit(nx: number, ny: number): void {
-    this.targetOrbitX = Math.max(-1, Math.min(1, nx)) * 0.45;
-    this.targetOrbitY = Math.max(-1, Math.min(1, ny)) * 0.22;
+    this.targetOrbitX = Math.max(-1, Math.min(1, nx)) * 0.5;
+    this.targetOrbitY = Math.max(-1, Math.min(1, ny)) * 0.24;
+  }
+
+  triggerPetalBurst(nx: number, ny: number): void {
+    if (this.currentInput === null) return;
+    const palette = this.currentInput.visualPalette;
+    const c1 = hexToRgb(palette.outer);
+    const c2 = hexToRgb(palette.highlight);
+    const originX = Math.max(-1, Math.min(1, nx)) * 1.4;
+    const originY = Math.max(-1, Math.min(1, -ny)) * 1.4;
+
+    for (let i = 0; i < 22; i += 1) {
+      if (this.burstParticles.length >= MAX_BURST_PARTICLES) {
+        this.burstParticles.shift();
+      }
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 0.35 + Math.random() * 0.9;
+      const mix = Math.random();
+      this.burstParticles.push({
+        x: originX,
+        y: originY,
+        z: 0.4 + Math.random() * 0.5,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed * 0.8 + 0.35,
+        vz: (Math.random() - 0.5) * 0.5,
+        life: 0,
+        maxLife: 1.5 + Math.random() * 1.4,
+        r: c1[0] + (c2[0] - c1[0]) * mix,
+        g: c1[1] + (c2[1] - c1[1]) * mix,
+        b: c1[2] + (c2[2] - c1[2]) * mix,
+      });
+    }
   }
 
   triggerSealOpen(): void {
@@ -249,6 +325,10 @@ export class GiftSceneRenderer {
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     this.clearSceneGraph();
+    this.burstGeometry?.dispose();
+    this.burstMaterial?.dispose();
+    this.burstGeometry = null;
+    this.burstMaterial = null;
     this.composer?.dispose();
     this.composer = null;
     this.bloomPass = null;
@@ -290,6 +370,19 @@ export class GiftSceneRenderer {
     this.bloomPass.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+
+    // Rescale point sizes smoothly so ASCII glyphs always look bold & legible
+    const nextPointScale = Math.min(w, h) * 1.42 * dpr;
+    for (const mat of this.envelopeMaterials) {
+      const uScale = mat.uniforms['uPointScale'];
+      if (uScale) uScale.value = nextPointScale;
+    }
+    if (this.flowerMaterial?.uniforms['uPointScale']) {
+      this.flowerMaterial.uniforms['uPointScale'].value = nextPointScale;
+    }
+    if (this.ambientMaterial?.uniforms['uPointScale']) {
+      this.ambientMaterial.uniforms['uPointScale'].value = nextPointScale * 0.9;
+    }
   }
 
   private clearSceneGraph(): void {
@@ -328,7 +421,7 @@ export class GiftSceneRenderer {
     const rootGroup = new THREE.Group();
     const envelopeGroup = new THREE.Group();
     const flapPivot = new THREE.Group();
-    const pointScale = Math.min(this.width, this.height) * 0.85 * this.maxPixelRatio;
+    const pointScale = Math.min(this.width, this.height) * 1.42 * this.maxPixelRatio;
 
     const envClouds = generateEnvelopePoints({
       envelopeColor: input.letter.envelopeColor,
@@ -347,6 +440,7 @@ export class GiftSceneRenderer {
         rows: atlas.rows,
         renderMode: input.visual.renderMode,
         pointScale,
+        depthOcclude: true,
       });
 
     const bodyMat = makeEnvMat();
@@ -392,6 +486,28 @@ export class GiftSceneRenderer {
       this.tagAnchorWorld.set(0.32, -0.5, 0.2);
     }
 
+    // Auto-frame camera distance from real bounding box of botanical cloud
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let maxR = 0.5;
+    for (let i = 0; i < botanicalCloud.count; i += 1) {
+      const ix = i * 3;
+      const x = botanicalCloud.positions[ix] ?? 0;
+      const y = botanicalCloud.positions[ix + 1] ?? 0;
+      const z = botanicalCloud.positions[ix + 2] ?? 0;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+      const r = Math.hypot(x, z);
+      if (r > maxR) maxR = r;
+    }
+    if (!Number.isFinite(minY) || !Number.isFinite(maxY)) {
+      minY = -1.1;
+      maxY = 1.1;
+    }
+    this.subjectCenterY = (minY + maxY) * 0.5;
+    const spanY = Math.max(1.2, maxY - minY);
+    this.autoCameraRadius = Math.max(2.9, Math.max(spanY * 1.25, maxR * 2.55));
+
     const morphedCloud = input.sceneTemplate.supportsLetter
       ? assignMorphOrigins(botanicalCloud, envClouds.body, seed)
       : botanicalCloud;
@@ -403,12 +519,13 @@ export class GiftSceneRenderer {
       rows: atlas.rows,
       renderMode: input.visual.renderMode,
       pointScale,
+      depthOcclude: true,
     });
     const flowerPoints = new THREE.Points(buildBufferGeometry(morphedCloud), flowerMaterial);
-    flowerPoints.position.y = input.visual.showLiveCode ? 0.22 : 0.05;
+    flowerPoints.position.y = input.visual.showLiveCode ? 0.28 : 0.04;
     rootGroup.add(flowerPoints);
 
-    // Ambient falling petals
+    // Ambient falling petals (additive stardust)
     const ambientCloud = generateAmbientPetals({
       palette: input.visualPalette,
       intensity: input.visual.particleIntensity,
@@ -420,8 +537,9 @@ export class GiftSceneRenderer {
       cols: atlas.cols,
       rows: atlas.rows,
       renderMode: 'particles',
-      pointScale: pointScale * 1.1,
+      pointScale: pointScale * 0.9,
       ambientDrift: true,
+      depthOcclude: false,
     });
     rootGroup.add(new THREE.Points(buildBufferGeometry(ambientCloud), ambientMaterial));
 
@@ -448,12 +566,51 @@ export class GiftSceneRenderer {
     });
   }
 
+  private stepBurstParticles(dt: number): void {
+    if (this.burstGeometry === null) return;
+    if (this.burstParticles.length === 0) {
+      this.burstGeometry.setDrawRange(0, 0);
+      return;
+    }
+
+    const alive: BurstParticle[] = [];
+    for (const p of this.burstParticles) {
+      p.life += dt;
+      if (p.life >= p.maxLife) continue;
+      p.vy -= 0.55 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+      alive.push(p);
+    }
+    this.burstParticles = alive;
+
+    for (let i = 0; i < alive.length; i += 1) {
+      const p = alive[i];
+      if (!p) continue;
+      const fade = 1 - p.life / p.maxLife;
+      const idx = i * 3;
+      this.burstPositions[idx] = p.x;
+      this.burstPositions[idx + 1] = p.y;
+      this.burstPositions[idx + 2] = p.z;
+      this.burstColors[idx] = p.r * fade;
+      this.burstColors[idx + 1] = p.g * fade;
+      this.burstColors[idx + 2] = p.b * fade;
+    }
+    const posAttr = this.burstGeometry.getAttribute('position');
+    const colAttr = this.burstGeometry.getAttribute('color');
+    posAttr.needsUpdate = true;
+    colAttr.needsUpdate = true;
+    this.burstGeometry.setDrawRange(0, alive.length);
+  }
+
   private scheduleNextFrame(): void {
     if (!this.playing) return;
     this.rafHandle = requestAnimationFrame((now) => {
       const dt = Math.min(0.1, Math.max(0, (now - this.lastFrameMs) / 1000));
       this.lastFrameMs = now;
       this.elapsedSeconds += dt;
+      this.stepBurstParticles(dt);
       this.emitAndRender();
       this.scheduleNextFrame();
     });
@@ -484,16 +641,20 @@ export class GiftSceneRenderer {
     const snapshot = this.snapshot ?? this.computeSnapshot();
     this.snapshot = snapshot;
 
-    // Smooth camera orbit
+    // Smooth camera parallax + auto-framed distance respecting live aspect ratio
     this.orbitX += (this.targetOrbitX - this.orbitX) * 0.08;
     this.orbitY += (this.targetOrbitY - this.orbitY) * 0.08;
-    const radius = this.currentInput.visual.showLiveCode ? 4.85 : 4.25;
+    const aspectScale = this.camera.aspect < 0.72 ? 1.18 : 1.0;
+    const liveCodeScale = this.currentInput.visual.showLiveCode ? 1.16 : 0.96;
+    const radius = this.autoCameraRadius * aspectScale * liveCodeScale;
+    const lookY = this.subjectCenterY + (this.currentInput.visual.showLiveCode ? -0.14 : 0.02);
+
     this.camera.position.set(
       Math.sin(this.orbitX) * radius,
-      0.16 + this.orbitY * 1.1,
+      lookY + 0.16 + this.orbitY * 0.9,
       Math.cos(this.orbitX) * radius,
     );
-    this.camera.lookAt(0, this.currentInput.visual.showLiveCode ? -0.18 : 0.02, 0);
+    this.camera.lookAt(0, lookY, 0);
 
     // Envelope state
     const showEnvelope =
@@ -511,7 +672,7 @@ export class GiftSceneRenderer {
         snapshot.stage === 'morphing'
           ? 1 - clamp01(snapshot.morphProgress / 0.72)
           : snapshot.stage === 'reading'
-            ? 0.55
+            ? 0.45
             : 1;
       for (const mat of this.envelopeMaterials) {
         const uTime = mat.uniforms['uTime'];
@@ -529,13 +690,13 @@ export class GiftSceneRenderer {
       const uAlpha = this.flowerMaterial.uniforms['uGlobalAlpha'];
       if (uTime) uTime.value = snapshot.elapsedSeconds;
       if (uMorph) uMorph.value = snapshot.morphProgress;
-      if (uBloom) uBloom.value = snapshot.stage === 'morphing' ? 0.25 + snapshot.morphProgress * 0.4 : snapshot.bloomProgress;
+      if (uBloom) uBloom.value = snapshot.stage === 'morphing' ? 0.3 + snapshot.morphProgress * 0.4 : snapshot.bloomProgress;
       if (uAlpha) {
         uAlpha.value =
           snapshot.stage === 'sealed' || snapshot.stage === 'opening' || snapshot.stage === 'reading'
             ? 0
             : snapshot.stage === 'morphing'
-              ? clamp01(snapshot.morphProgress * 1.4)
+              ? clamp01(snapshot.morphProgress * 1.45)
               : 1;
       }
     }
@@ -545,10 +706,9 @@ export class GiftSceneRenderer {
       if (uTime) uTime.value = snapshot.elapsedSeconds;
     }
 
-    // Render WebGL + Bloom
     this.composer.render();
 
-    // Composite WebGL frame + 2D overlay onto outputCanvas
+    // Composite WebGL frame + radial aura + 2D overlay onto outputCanvas
     const ctx = this.outputCtx;
     const cw = this.outputCanvas.width;
     const ch = this.outputCanvas.height;
@@ -557,17 +717,15 @@ export class GiftSceneRenderer {
     ctx.fillRect(0, 0, cw, ch);
     ctx.drawImage(this.webglRenderer.domElement, 0, 0, cw, ch);
 
-    // Subtle radial aura behind the flower
-    const aura = ctx.createRadialGradient(cw * 0.5, ch * 0.4, cw * 0.05, cw * 0.5, ch * 0.4, cw * 0.6);
-    aura.addColorStop(0, `${this.currentInput.visualPalette.aura}22`);
+    const aura = ctx.createRadialGradient(cw * 0.5, ch * 0.42, cw * 0.04, cw * 0.5, ch * 0.42, cw * 0.55);
+    aura.addColorStop(0, `${this.currentInput.visualPalette.aura}1c`);
     aura.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = aura;
     ctx.fillRect(0, 0, cw, ch);
 
-    // Project tag anchor to CSS pixels for overlay composer
     const projected = this.tagAnchorWorld
       .clone()
-      .add(new THREE.Vector3(0, this.currentInput.visual.showLiveCode ? 0.22 : 0.05, 0))
+      .add(new THREE.Vector3(0, this.currentInput.visual.showLiveCode ? 0.28 : 0.04, 0))
       .project(this.camera);
     const tagScreenPos: readonly [number, number] = [
       (projected.x * 0.5 + 0.5) * this.width,

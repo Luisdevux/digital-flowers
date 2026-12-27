@@ -38,17 +38,25 @@ function assertValidCloud(cloud: PointCloudBuffer, label: string): void {
     cloud.bloomOrder,
   ];
   for (const arr of numericArrays) {
+    let allFinite = true;
     for (let i = 0; i < arr.length; i += 1) {
-      const value = arr[i];
-      expect(Number.isFinite(value), `${label} contains non-finite value`).toBe(true);
+      if (!Number.isFinite(arr[i])) {
+        allFinite = false;
+        break;
+      }
     }
+    expect(allFinite, `${label} contains non-finite value`).toBe(true);
   }
 
+  let colorsInRange = true;
   for (let i = 0; i < cloud.colors.length; i += 1) {
     const channel = cloud.colors[i] ?? -1;
-    expect(channel, `${label} color channel >= 0`).toBeGreaterThanOrEqual(0);
-    expect(channel, `${label} color channel <= 1`).toBeLessThanOrEqual(1);
+    if (channel < 0 || channel > 1) {
+      colorsInRange = false;
+      break;
+    }
   }
+  expect(colorsInRange, `${label} color channel out of [0, 1]`).toBe(true);
 }
 
 function getAssetsByKind<K extends CatalogAsset['kind']>(
