@@ -81,6 +81,10 @@ export const SceneTemplateConfigSchema = z
     supportsBouquet: z.boolean(),
     supportsLetter: z.boolean(),
     defaultAspectPreset: z.enum(['9:16', '16:9', '1:1']),
+    butterflyMode: z.enum(['none', 'morpho-solo', 'golden-swarm', 'palette-swarm']).optional(),
+    cameraChoreography: z.enum(['static-orbit', 'macro-closeup', 'gentle-sway']).optional(),
+    stemGrowthReveal: z.boolean().optional(),
+    wrapEnabled: z.boolean().optional(),
   })
   .strict();
 
