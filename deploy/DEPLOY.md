@@ -30,10 +30,13 @@ cp deploy/digital-flowers-secrets.example.yaml digital-flowers-secrets.yaml
 sudo k3s kubectl apply -f digital-flowers-configmap.yaml
 sudo k3s kubectl apply -f digital-flowers-secrets.yaml
 
-# 3. Aplique MongoDB + Deployment/Service + Ingress Traefik:
+# 3. Aplique Deployment/Service + Ingress Traefik (banco roda no MongoDB Atlas via MONGODB_URI):
 sudo k3s kubectl apply -f deploy/digital-flowers.yaml
 sudo k3s kubectl apply -f deploy/digital-flowers-ingress.yaml
 ```
+
+> **MongoDB Atlas:** libere o IP **`137.131.135.233`** em **Atlas → Network Access** para permitir a conexão da VM.
+> Ajuste o host `flores.luisfelipe.dpdns.org` em `deploy/digital-flowers-ingress.yaml` e `digital-flowers-configmap.yaml` caso queira usar outro subdomínio.
 
 ---
 
