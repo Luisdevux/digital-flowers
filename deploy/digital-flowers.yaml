@@ -102,7 +102,7 @@ spec:
         runAsGroup: 1001
       containers:
         - name: digital-flowers
-          image: docker.io/CHANGE_ME_DOCKERHUB_USER/digital-flowers:latest
+          image: docker.io/luisdev18/digital-flowers:latest
           imagePullPolicy: Always
           ports:
             - containerPort: 3000

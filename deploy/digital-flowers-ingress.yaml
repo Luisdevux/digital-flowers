@@ -4,9 +4,7 @@ metadata:
   name: digital-flowers-ingress
   namespace: digital-flowers-prod
   annotations:
-    cert-manager.io/cluster-issuer: letsencrypt-prod
-    traefik.ingress.kubernetes.io/router.entrypoints: websecure
-    traefik.ingress.kubernetes.io/router.tls: "true"
+    kubernetes.io/ingress.class: traefik
 spec:
   rules:
     - host: flores.luisfelipe.dpdns.org
@@ -19,7 +17,3 @@ spec:
                 name: digital-flowers-service
                 port:
                   number: 80
-  tls:
-    - hosts:
-        - flores.luisfelipe.dpdns.org
-      secretName: digital-flowers-tls
