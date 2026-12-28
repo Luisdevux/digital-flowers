@@ -1,6 +1,95 @@
-import type { GiftLetter, SceneTemplateConfig } from '@digital-flowers/domain';
+import type {
+  GiftBloomStyle,
+  GiftButterflyMode,
+  GiftCameraChoreography,
+  GiftIntroStyle,
+  GiftLetter,
+  GiftVisual,
+  SceneTemplateConfig,
+} from '@digital-flowers/domain';
 import { clamp01, easeInOutCubic, easeOutCubic } from '../core/random.js';
 import type { SceneStage, TimelineSnapshot } from '../core/types.js';
+
+export interface EffectiveSceneConfig {
+  readonly stages: readonly SceneStage[];
+  readonly defaultDurationSeconds: number;
+  readonly supportsBouquet: boolean;
+  readonly supportsLetter: boolean;
+  readonly introStyle: GiftIntroStyle;
+  readonly bloomStyle: GiftBloomStyle;
+  readonly butterflyMode: GiftButterflyMode;
+  readonly cameraChoreography: GiftCameraChoreography;
+  readonly stemGrowthReveal: boolean;
+  readonly wrapEnabled: boolean;
+  readonly fallingPetals: boolean;
+  readonly fireflies: boolean;
+  readonly starfield: boolean;
+  readonly heartConstellation: boolean;
+  readonly breezeSwirl: boolean;
+  readonly animationSpeed: number;
+}
+
+/**
+ * Merges a SceneTemplateConfig with optional per-gift composable animation overrides.
+ */
+export function resolveEffectiveSceneConfig(
+  sceneTemplate: SceneTemplateConfig,
+  visual?: GiftVisual,
+): EffectiveSceneConfig {
+  const anim = visual?.animations;
+  const introStyle: GiftIntroStyle =
+    anim?.introStyle ??
+    sceneTemplate.introStyle ??
+    (sceneTemplate.supportsLetter
+      ? 'envelope-letter'
+      : sceneTemplate.stemGrowthReveal === true
+        ? 'stem-growth'
+        : 'none');
+
+  let stages: readonly SceneStage[] = sceneTemplate.stages;
+  let supportsLetter = sceneTemplate.supportsLetter;
+  let stemGrowthReveal = sceneTemplate.stemGrowthReveal === true;
+
+  if (anim?.introStyle !== undefined) {
+    if (introStyle === 'envelope-letter') {
+      stages = ['sealed', 'opening', 'reading', 'morphing', 'blooming', 'bloomed'];
+      supportsLetter = true;
+      stemGrowthReveal = false;
+    } else if (introStyle === 'vortex-materialize') {
+      stages = ['morphing', 'blooming', 'bloomed'];
+      supportsLetter = false;
+      stemGrowthReveal = false;
+    } else if (introStyle === 'stem-growth') {
+      stages = ['blooming', 'bloomed'];
+      supportsLetter = false;
+      stemGrowthReveal = true;
+    } else {
+      stages = ['blooming', 'bloomed'];
+      supportsLetter = false;
+      stemGrowthReveal = false;
+    }
+  }
+
+  return {
+    stages,
+    defaultDurationSeconds: sceneTemplate.defaultDurationSeconds,
+    supportsBouquet: sceneTemplate.supportsBouquet,
+    supportsLetter,
+    introStyle,
+    bloomStyle: anim?.bloomStyle ?? sceneTemplate.bloomStyle ?? 'sequential',
+    butterflyMode: anim?.butterflyMode ?? sceneTemplate.butterflyMode ?? 'none',
+    cameraChoreography:
+      anim?.cameraChoreography ?? sceneTemplate.cameraChoreography ?? 'gentle-sway',
+    stemGrowthReveal,
+    wrapEnabled: anim?.wrapEnabled ?? sceneTemplate.wrapEnabled ?? true,
+    fallingPetals: anim?.fallingPetals ?? sceneTemplate.fallingPetals ?? false,
+    fireflies: anim?.fireflies ?? sceneTemplate.fireflies ?? false,
+    starfield: anim?.starfield ?? sceneTemplate.starfield ?? false,
+    heartConstellation: anim?.heartConstellation ?? sceneTemplate.heartConstellation ?? false,
+    breezeSwirl: anim?.breezeSwirl ?? sceneTemplate.breezeSwirl ?? false,
+    animationSpeed: anim?.animationSpeed ?? 1.0,
+  };
+}
 
 export interface StageInterval {
   readonly stage: SceneStage;
@@ -17,8 +106,10 @@ export interface TimelineSchedule {
 export function computeTimelineSchedule(
   sceneTemplate: SceneTemplateConfig,
   letter: GiftLetter,
+  visual?: GiftVisual,
 ): TimelineSchedule {
-  const stages = sceneTemplate.stages;
+  const effective = resolveEffectiveSceneConfig(sceneTemplate, visual);
+  const stages = effective.stages;
   const totalChars = letter.pages.reduce((sum, page) => sum + page.length, 0);
   const minReadingSeconds = Math.max(
     4.0,
@@ -29,13 +120,13 @@ export function computeTimelineSchedule(
     sealed: 2.2,
     opening: 2.0,
     reading: minReadingSeconds,
-    morphing: 2.1,
+    morphing: 2.4,
     blooming: 5.5,
     bloomed: 4.5,
   };
 
   const rawTotal = stages.reduce((sum, stage) => sum + weights[stage], 0);
-  const targetTotal = Math.max(sceneTemplate.defaultDurationSeconds, rawTotal * 0.9);
+  const targetTotal = Math.max(effective.defaultDurationSeconds, rawTotal * 0.9);
   const scaleFactor = rawTotal > 0 ? targetTotal / rawTotal : 1;
 
   const intervals: StageInterval[] = [];
@@ -62,12 +153,17 @@ export interface EvaluateTimelineOptions {
   readonly sceneTemplate: SceneTemplateConfig;
   readonly letter: GiftLetter;
   readonly glyphCount: number;
+  readonly visual?: GiftVisual;
   readonly waitForSealInteraction?: boolean;
   readonly sealOpenedAtSeconds?: number | null;
 }
 
 export function evaluateTimeline(options: EvaluateTimelineOptions): TimelineSnapshot {
-  const schedule = computeTimelineSchedule(options.sceneTemplate, options.letter);
+  const schedule = computeTimelineSchedule(
+    options.sceneTemplate,
+    options.letter,
+    options.visual,
+  );
   const firstStage = schedule.intervals[0]?.stage ?? 'bloomed';
   const lastInterval = schedule.intervals[schedule.intervals.length - 1];
 
@@ -77,11 +173,14 @@ export function evaluateTimeline(options: EvaluateTimelineOptions): TimelineSnap
   if (options.waitForSealInteraction === true && hasSealedStage) {
     if (options.sealOpenedAtSeconds === null || options.sealOpenedAtSeconds === undefined) {
       const sealedInterval = schedule.intervals.find((item) => item.stage === 'sealed');
-      const holdPoint = sealedInterval ? Math.min(sealedInterval.durationSeconds * 0.65, effectiveElapsed) : 0;
+      const holdPoint = sealedInterval
+        ? Math.min(sealedInterval.durationSeconds * 0.65, effectiveElapsed)
+        : 0;
       return {
         elapsedSeconds: effectiveElapsed,
         totalDurationSeconds: schedule.totalDurationSeconds,
-        progress: schedule.totalDurationSeconds > 0 ? clamp01(holdPoint / schedule.totalDurationSeconds) : 0,
+        progress:
+          schedule.totalDurationSeconds > 0 ? clamp01(holdPoint / schedule.totalDurationSeconds) : 0,
         stage: 'sealed',
         stageProgress: sealedInterval ? clamp01(holdPoint / sealedInterval.durationSeconds) : 0,
         envelopeOpenProgress: 0,
@@ -143,7 +242,6 @@ export function evaluateTimeline(options: EvaluateTimelineOptions): TimelineSnap
     }
   }
 
-  // Typewriter across pages during reading stage
   let activePageIndex = 0;
   let visiblePageText = '';
   const pages = options.letter.pages;
@@ -153,7 +251,10 @@ export function evaluateTimeline(options: EvaluateTimelineOptions): TimelineSnap
       visiblePageText = pages[activePageIndex] ?? '';
     } else {
       const pageCount = pages.length;
-      const typingWindow = Math.max(0.01, (clampedElapsed - (schedule.intervals[readingIdx]?.startSeconds ?? 0)));
+      const typingWindow = Math.max(
+        0.01,
+        clampedElapsed - (schedule.intervals[readingIdx]?.startSeconds ?? 0),
+      );
       const readingDuration = Math.max(0.01, schedule.intervals[readingIdx]?.durationSeconds ?? 1);
       const perPageDuration = readingDuration / pageCount;
       activePageIndex = Math.min(pageCount - 1, Math.floor(typingWindow / perPageDuration));

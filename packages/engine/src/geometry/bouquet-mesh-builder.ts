@@ -3,7 +3,12 @@ import * as THREE from 'three';
 import { hexToRgb, lerpRgb, scaleRgb } from '../core/color.js';
 import { clamp01, createPrng } from '../core/random.js';
 import type { ResolvedFlowerSpec } from '../core/types.js';
-import { addLeafMesh, buildFlowerMesh, createBotanicalMaterial } from './flower-mesh-builder.js';
+import {
+  addLeafMesh,
+  buildFlowerMesh,
+  createBotanicalMaterial,
+  resolveBotanicalForm,
+} from './flower-mesh-builder.js';
 import { IndexedMeshBuilder } from './mesh-utils.js';
 
 const GOLDEN_ANGLE = 2.399963229728653;
@@ -39,59 +44,66 @@ function buildWrapMesh(wrap: WrapConfig): THREE.Group {
   const group = new THREE.Group();
   const baseRgb = hexToRgb(wrap.baseColor);
   const edgeRgb = hexToRgb(wrap.edgeColor);
-  const darkBase = scaleRgb(baseRgb, 0.56);
+  const darkBase = scaleRgb(baseRgb, 0.5);
 
-  const waistY = -0.58;
-  const bottomY = -1.32;
-  const topY = wrap.style === 'minimal-sleeve' ? 0.24 : 0.44;
-  const layers = Math.max(1, Math.min(3, wrap.foldLayers));
+  const waistY = -0.62;
+  const bottomY = -1.42;
+  const topY = wrap.style === 'minimal-sleeve' ? 0.28 : 0.56;
+  const layers = Math.max(2, Math.min(4, wrap.foldLayers));
 
   for (let layer = 0; layer < layers; layer += 1) {
     const layerT = layers === 1 ? 0 : layer / (layers - 1);
     const builder = new IndexedMeshBuilder();
-    const uSteps = 22;
-    const vSteps = 56;
-    const spread = 1 + layerT * 0.1;
-    const pleatAmp = wrap.style === 'kraft' ? 0.085 : 0.062;
+    const uSteps = 24;
+    const vSteps = 60;
+    const spread = 1 + layerT * 0.11;
+    const pleatAmp = wrap.style === 'kraft' ? 0.095 : 0.068;
 
     builder.addSurfaceGrid(uSteps, vSteps, (u, v) => {
-      const angle = v * Math.PI * 2 + layer * 0.42;
+      const angle = v * Math.PI * 2 + layer * 0.48;
       const y = bottomY + u * (topY - bottomY);
       const distFromWaist = y - waistY;
       const baseR =
         distFromWaist >= 0
-          ? 0.22 + Math.pow(distFromWaist / (topY - waistY), 0.92) * 0.84 * spread
-          : 0.22 + (Math.abs(distFromWaist) / (waistY - bottomY)) * 0.34;
+          ? 0.21 + Math.pow(distFromWaist / (topY - waistY), 0.9) * 0.94 * spread
+          : 0.21 + (Math.abs(distFromWaist) / (waistY - bottomY)) * 0.34;
 
-      const pleatFreq = wrap.style === 'kraft' ? 7 : 6;
-      const pleat = Math.sin(angle * pleatFreq + layerT * 1.8) * pleatAmp * Math.pow(u, 1.1);
-      // Tall florist collar rising at the back (-sin(angle) > 0 => -Z)
-      const backCollar = Math.max(0, -Math.sin(angle)) * (wrap.style === 'minimal-sleeve' ? 0.18 : 0.52) * Math.pow(u, 1.25);
-      // Diagonal front fold wings for realistic layered paper wrap
-      const sideFlaps = Math.abs(Math.cos(angle)) * 0.16 * Math.pow(u, 1.35) * (layer === 0 ? 1 : 0.65);
+      const pleatFreq = wrap.style === 'kraft' ? 8 : 6;
+      const pleat = Math.sin(angle * pleatFreq + layerT * 1.9) * pleatAmp * Math.pow(u, 1.12);
+      // Tall scalloped florist collar rising gracefully behind the flowers (Videos 3 & 6!)
+      const backCollar =
+        Math.max(0, -Math.sin(angle)) *
+        (wrap.style === 'minimal-sleeve' ? 0.24 : 0.68) *
+        Math.pow(u, 1.25);
+      // Diagonal front fold wings framing the blooms like luxury florist wrapping paper
+      const sideFlaps =
+        Math.abs(Math.cos(angle)) *
+        0.22 *
+        Math.pow(u, 1.35) *
+        (layer === 0 ? 1 : 0.62);
 
       const r = baseR + pleat;
       const x = Math.cos(angle) * r;
-      const z = Math.sin(angle) * r * 0.86;
+      const z = Math.sin(angle) * r * 0.88;
       const fy = y + backCollar + sideFlaps;
 
-      const isTopRim = u > 0.92;
-      const isFoldRidge = Math.abs(Math.cos(angle * pleatFreq + layerT * 1.8)) > 0.9;
-      const shade = clamp01(0.2 + u * 0.55 + (isFoldRidge ? 0.2 : 0) + (isTopRim ? 0.26 : 0));
+      const isTopRim = u > 0.93;
+      const isFoldRidge = Math.abs(Math.cos(angle * pleatFreq + layerT * 1.9)) > 0.88;
+      const shade = clamp01(0.18 + u * 0.56 + (isFoldRidge ? 0.22 : 0) + (isTopRim ? 0.28 : 0));
       const col = isTopRim
-        ? lerpRgb(baseRgb, edgeRgb, 0.92)
-        : lerpRgb(darkBase, edgeRgb, shade * 0.72);
+        ? lerpRgb(baseRgb, edgeRgb, 0.94)
+        : lerpRgb(darkBase, edgeRgb, shade * 0.74);
 
       return { x, y: fy, z, r: col[0], g: col[1], b: col[2] };
     });
 
     const mat = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      roughness: wrap.style === 'translucent-veil' ? 0.42 : 0.78,
+      roughness: wrap.style === 'translucent-veil' ? 0.38 : 0.74,
       metalness: wrap.style === 'translucent-veil' ? 0.08 : 0.02,
       side: THREE.DoubleSide,
       transparent: wrap.opacity < 0.98,
-      opacity: Math.max(0.58, wrap.opacity - layerT * 0.08),
+      opacity: Math.max(0.56, wrap.opacity - layerT * 0.07),
     });
 
     group.add(new THREE.Mesh(builder.toBufferGeometry(), mat));
@@ -107,25 +119,25 @@ function buildRibbonMesh(ribbon: RibbonConfig): {
   const group = new THREE.Group();
   const baseRgb = hexToRgb(ribbon.color);
   const hiRgb = hexToRgb(ribbon.highlightColor);
-  const darkRgb = scaleRgb(baseRgb, 0.55);
-  const waistY = -0.58;
-  const bandHalfH = 0.075 * ribbon.width;
+  const darkRgb = scaleRgb(baseRgb, 0.52);
+  const waistY = -0.62;
+  const bandHalfH = 0.082 * ribbon.width;
 
   const ribbonMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    roughness: ribbon.style === 'velvet-band' ? 0.82 : ribbon.style === 'twine' ? 0.92 : 0.3,
-    metalness: ribbon.style === 'satin-bow' ? 0.18 : 0.04,
+    roughness: ribbon.style === 'velvet-band' ? 0.8 : ribbon.style === 'twine' ? 0.92 : 0.26,
+    metalness: ribbon.style === 'satin-bow' ? 0.22 : 0.05,
     side: THREE.DoubleSide,
   });
 
   const builder = new IndexedMeshBuilder();
 
-  // Waist band collar
-  builder.addSurfaceGrid(4, 36, (u, v) => {
+  // Waist band collar wrapping around bouquet stem waist
+  builder.addSurfaceGrid(5, 36, (u, v) => {
     const angle = v * Math.PI * 2;
     const h = (u * 2 - 1) * bandHalfH;
-    const r = 0.25 + Math.sin(u * Math.PI) * 0.012;
-    const sheen = clamp01(0.38 + 0.5 * Math.cos(angle - 0.5) + 0.12 * Math.sin(u * Math.PI));
+    const r = 0.245 + Math.sin(u * Math.PI) * 0.015;
+    const sheen = clamp01(0.38 + 0.5 * Math.cos(angle - 0.5) + 0.14 * Math.sin(u * Math.PI));
     const col = lerpRgb(darkRgb, hiRgb, sheen);
     return {
       x: Math.cos(angle) * r,
@@ -137,55 +149,65 @@ function buildRibbonMesh(ribbon: RibbonConfig): {
     };
   });
 
-  // Plump sculpted center knot
-  builder.addSphere(0, waistY, 0.255, 0.095 * Math.min(1.4, ribbon.width), 0.088 * Math.min(1.4, ribbon.width), 0.068, 8, 14, (u) =>
-    lerpRgb(baseRgb, hiRgb, clamp01(0.28 + Math.sin(u * Math.PI) * 0.65)),
+  // Plump sculpted center satin knot
+  builder.addSphere(
+    0,
+    waistY,
+    0.255,
+    0.105 * Math.min(1.45, ribbon.width),
+    0.095 * Math.min(1.45, ribbon.width),
+    0.074,
+    8,
+    14,
+    (u) => lerpRgb(baseRgb, hiRgb, clamp01(0.28 + Math.sin(u * Math.PI) * 0.68)),
   );
 
-  // Dual wide satin bow loops
+  // Dual wide sculpted satin bow loops (Videos 3 & 5!)
   const loopScale =
     ribbon.style === 'satin-bow'
-      ? 1.12
+      ? 1.22
       : ribbon.style === 'velvet-band'
-        ? 0.98
+        ? 1.05
         : ribbon.style === 'silk-knot'
-          ? 0.72
-          : 0.48;
+          ? 0.78
+          : 0.5;
 
   for (const side of [-1, 1] as const) {
-    builder.addSurfaceGrid(28, 6, (u, v) => {
+    builder.addSurfaceGrid(30, 7, (u, v) => {
       const t = u * Math.PI * 2;
-      const strip = (v - 0.5) * bandHalfH * 2.1;
+      const strip = (v - 0.5) * bandHalfH * 2.25;
       const loopR = Math.sin(u * Math.PI);
-      const lx = side * (0.04 + loopR * 0.46 * loopScale);
-      const ly = waistY + Math.sin(t) * 0.19 * loopScale * (0.45 + 0.55 * loopR) + strip * 0.72;
-      const lz = 0.24 + loopR * 0.14 + Math.cos(t) * 0.045;
-      const sheen = clamp01(0.22 + 0.72 * Math.sin(u * Math.PI) * (0.6 + 0.4 * Math.sin(v * Math.PI)));
+      const lx = side * (0.04 + loopR * 0.5 * loopScale);
+      const ly = waistY + Math.sin(t) * 0.21 * loopScale * (0.45 + 0.55 * loopR) + strip * 0.72;
+      const lz = 0.24 + loopR * 0.15 + Math.cos(t) * 0.05;
+      const sheen = clamp01(
+        0.22 + 0.74 * Math.sin(u * Math.PI) * (0.58 + 0.42 * Math.sin(v * Math.PI)),
+      );
       const col = lerpRgb(darkRgb, hiRgb, sheen);
       return { x: lx, y: ly, z: lz, r: col[0], g: col[1], b: col[2] };
     });
   }
 
-  // Flowing ribbon tails with angled notch ends
+  // Flowing ribbon tails with angled V-notched ends
   for (const side of [-1, 1] as const) {
-    builder.addSurfaceGrid(16, 4, (u, v) => {
-      const wOff = (v - 0.5) * bandHalfH * 1.55;
-      const fork = u > 0.88 ? Math.abs(v - 0.5) * 0.12 * ((u - 0.88) / 0.12) : 0;
-      const tx = side * (0.06 + u * 0.34 + Math.sin(u * Math.PI) * 0.04) + wOff;
-      const ty = waistY - u * 0.62 + fork;
-      const tz = 0.25 + Math.sin(u * Math.PI * 0.85) * 0.09;
-      const sheen = clamp01(0.28 + 0.62 * (1 - u * 0.55) * (0.5 + 0.5 * Math.sin(v * Math.PI)));
+    builder.addSurfaceGrid(18, 5, (u, v) => {
+      const wOff = (v - 0.5) * bandHalfH * 1.65;
+      const fork = u > 0.88 ? Math.abs(v - 0.5) * 0.14 * ((u - 0.88) / 0.12) : 0;
+      const tx = side * (0.06 + u * 0.38 + Math.sin(u * Math.PI) * 0.05) + wOff;
+      const ty = waistY - u * 0.68 + fork;
+      const tz = 0.25 + Math.sin(u * Math.PI * 0.85) * 0.1;
+      const sheen = clamp01(0.28 + 0.64 * (1 - u * 0.5) * (0.5 + 0.5 * Math.sin(v * Math.PI)));
       const col = lerpRgb(darkRgb, hiRgb, sheen);
       return { x: tx, y: ty, z: tz, r: col[0], g: col[1], b: col[2] };
     });
   }
 
-  const tagAnchor: readonly [number, number, number] = [0.54, waistY - 0.26, 0.32];
+  const tagAnchor: readonly [number, number, number] = [0.58, waistY - 0.28, 0.34];
   if (ribbon.hasTag) {
     builder.addTaperedTube(
       [
         new THREE.Vector3(0.06, waistY - 0.02, 0.26),
-        new THREE.Vector3(0.28, waistY - 0.14, 0.3),
+        new THREE.Vector3(0.3, waistY - 0.15, 0.31),
         new THREE.Vector3(tagAnchor[0], tagAnchor[1], tagAnchor[2]),
       ],
       [0.011, 0.009, 0.009],
@@ -217,42 +239,66 @@ export function buildBouquetMesh(options: BuildBouquetMeshOptions): BuiltBouquet
     const foliageBuilder = new IndexedMeshBuilder();
     const stemBuilder = new IndexedMeshBuilder();
 
-    for (let i = 0; i < totalStems; i += 1) {
-      const spec = expanded[i];
-      if (!spec) continue;
-      const radial = totalStems === 1 ? 0 : Math.sqrt(i / totalStems);
-      const angle = i * GOLDEN_ANGLE + 0.35;
-      const norm = totalStems === 1 ? 0 : i / (totalStems - 1);
+    // Sort focal blooms near center-front and airy fillers (babys-breath / lavender) around perimeter
+    const ordered = [...expanded].sort((a, b) => {
+      const fa = resolveBotanicalForm(a.species.geometrySpec);
+      const fb = resolveBotanicalForm(b.species.geometrySpec);
+      const aFiller = fa === 'babys-breath' || fa === 'spike' ? 1 : 0;
+      const bFiller = fb === 'babys-breath' || fb === 'spike' ? 1 : 0;
+      return aFiller - bFiller;
+    });
 
+    for (let i = 0; i < totalStems; i += 1) {
+      const spec = ordered[i];
+      if (!spec) continue;
+      const radial = totalStems === 1 ? 0 : Math.sqrt((i + 0.35) / totalStems);
+      const angle = i * GOLDEN_ANGLE + 0.42;
+      const norm = totalStems === 1 ? 0 : i / (totalStems - 1);
+      const form = resolveBotanicalForm(spec.species.geometrySpec);
+
+      // True hemispherical florist dome so every bloom faces cleanly outward with generous breathing room!
+      const domeRadius = Math.min(0.95, 0.68 + Math.min(12, totalStems) * 0.022);
       let offsetX = 0;
-      let offsetY = 0.68;
+      let offsetY = 0.78;
       let offsetZ = 0;
-      let rotX = 0.25;
+      let rotX = 0.14;
       let rotZ = 0;
 
       if (options.arrangement === 'cascade') {
-        offsetX = Math.cos(angle) * radial * 0.68;
-        offsetY = 0.88 - norm * 0.46;
-        offsetZ = Math.sin(angle) * radial * 0.54 + 0.08;
-        rotX = 0.18 + norm * 0.18;
-        rotZ = -offsetX * 0.34;
+        offsetX = Math.cos(angle) * radial * domeRadius * 0.85;
+        offsetY = 0.98 - norm * 0.58;
+        offsetZ = Math.sin(angle) * radial * domeRadius * 0.62 + 0.16;
+        rotX = 0.18 + norm * 0.24;
+        rotZ = -offsetX * 0.36;
       } else if (options.arrangement === 'dome') {
-        offsetX = Math.cos(angle) * radial * 0.72;
-        offsetY = 0.88 - radial * radial * 0.32;
-        offsetZ = Math.sin(angle) * radial * 0.62;
-        rotX = Math.sin(angle) * radial * 0.38;
-        rotZ = -Math.cos(angle) * radial * 0.38;
+        const polar = radial * 0.92;
+        offsetX = Math.sin(polar) * Math.cos(angle) * domeRadius * 1.05;
+        offsetY = 0.52 + Math.cos(polar) * 0.56;
+        offsetZ = Math.sin(polar) * Math.sin(angle) * domeRadius * 0.92 + 0.08;
+        rotX = Math.sin(angle) * polar * 0.46;
+        rotZ = -Math.cos(angle) * polar * 0.46;
       } else {
-        // spiral-classic: tight, full 360-degree rounded crown with distinct spaced blooms (Videos 3 & 6)
-        offsetX = Math.cos(angle) * radial * 0.74;
-        offsetY = 0.86 - radial * 0.26;
-        offsetZ = Math.sin(angle) * radial * 0.64;
-        rotX = Math.sin(angle) * radial * 0.36;
-        rotZ = -Math.cos(angle) * radial * 0.36;
+        // spiral-classic: lush rounded dome facing softly forward like Videos 3, 5 & 6!
+        const polar = radial * 0.88;
+        offsetX = Math.sin(polar) * Math.cos(angle) * domeRadius * 1.06;
+        offsetY = 0.54 + Math.cos(polar) * 0.54;
+        offsetZ = Math.sin(polar) * Math.sin(angle) * domeRadius * 0.9 + 0.1;
+        rotX = Math.sin(angle) * polar * 0.42 + 0.08;
+        rotZ = -Math.cos(angle) * polar * 0.44;
       }
 
-      const headScale =
-        spec.scale * (totalStems === 1 ? 1.12 : Math.max(0.56, 0.72 - radial * 0.12));
+      // Scale harmonizes cleanly from solo bloom up to 18-stem bridal cloud
+      const baseScale =
+        totalStems === 1
+          ? 1.12
+          : totalStems <= 4
+            ? 0.84 - radial * 0.08
+            : totalStems <= 9
+              ? 0.72 - radial * 0.1
+              : 0.62 - radial * 0.1;
+
+      const fillerBoost = form === 'babys-breath' ? 1.18 : 1.0;
+      const headScale = spec.scale * Math.max(0.46, baseScale * fillerBoost);
 
       const built = buildFlowerMesh({
         spec: spec.species.geometrySpec,
@@ -260,10 +306,9 @@ export function buildBouquetMesh(options: BuildBouquetMeshOptions): BuiltBouquet
         scale: headScale,
         seed: options.seed + i * 97 + 13,
         stemIncluded: false,
-        bloomOrder: clamp01(radial * 0.7),
+        bloomOrder: clamp01(radial * 0.75),
       });
 
-      // Center flower head cleanly on pivot
       built.headGroup.position.set(0, 0, 0);
       built.group.position.set(offsetX, offsetY, offsetZ);
       built.group.rotation.set(rotX, 0, rotZ);
@@ -279,16 +324,16 @@ export function buildBouquetMesh(options: BuildBouquetMeshOptions): BuiltBouquet
         baseRotZ: rotZ,
       });
 
-      // Converging green stem down into wrap cone
+      // Converging emerald stem through the cinched ribbon waist down to bottom of wrap cone
       const stemRgb = hexToRgb(spec.palette.stem);
       const leafRgb = hexToRgb(spec.palette.leaf);
-      const bottomX = -offsetX * 0.28;
-      const bottomZ = -offsetZ * 0.24;
+      const bottomX = -offsetX * 0.25;
+      const bottomZ = -offsetZ * 0.22;
       stemBuilder.addTaperedTube(
         [
-          new THREE.Vector3(bottomX, -1.26, bottomZ),
-          new THREE.Vector3(offsetX * 0.25, -0.58, offsetZ * 0.25),
-          new THREE.Vector3(offsetX, offsetY - 0.12, offsetZ),
+          new THREE.Vector3(bottomX, -1.34, bottomZ),
+          new THREE.Vector3(offsetX * 0.22, -0.62, offsetZ * 0.22),
+          new THREE.Vector3(offsetX, offsetY - 0.14, offsetZ),
         ],
         [0.028, 0.03, 0.026],
         6,
@@ -296,29 +341,29 @@ export function buildBouquetMesh(options: BuildBouquetMeshOptions): BuiltBouquet
       );
     }
 
-    // Lush emerald collar of leaves all 360° around the blooms
-    const leafCount = Math.max(12, Math.min(20, totalStems + 8));
+    // Lush emerald foliage collar framing the blooms 360° inside the wrap lip
+    const leafCount = Math.max(14, Math.min(22, totalStems + 9));
     const fallbackPalette = options.flowers[0]?.palette;
     if (fallbackPalette) {
       for (let l = 0; l < leafCount; l += 1) {
-        const a = (l / leafCount) * Math.PI * 2 + 0.12;
+        const a = (l / leafCount) * Math.PI * 2 + 0.14;
         const pal = options.flowers[l % options.flowers.length]?.palette ?? fallbackPalette;
-        const r = 0.42 + (l % 2) * 0.16;
-        addLeafMesh(foliageBuilder, 'oval', pal, {
-          originX: Math.cos(a) * r * 0.55,
-          originY: 0.34 + (l % 2) * 0.1,
-          originZ: Math.sin(a) * r * 0.48,
+        const r = 0.52 + (l % 2) * 0.18;
+        addLeafMesh(foliageBuilder, 'serrated', pal, {
+          originX: Math.cos(a) * r * 0.62,
+          originY: 0.36 + (l % 2) * 0.12,
+          originZ: Math.sin(a) * r * 0.54,
           side: 1,
           yaw: -a,
-          pitch: 0.22,
-          droop: 0.28,
-          scale: 1.05 + (l % 3) * 0.1,
+          pitch: 0.24,
+          droop: 0.26,
+          scale: 1.08 + (l % 3) * 0.1,
         });
       }
       group.add(
         new THREE.Mesh(
           foliageBuilder.toBufferGeometry(),
-          createBotanicalMaterial({ roughness: 0.68 }),
+          createBotanicalMaterial({ roughness: 0.66 }),
         ),
       );
     }
@@ -342,24 +387,33 @@ export function buildBouquetMesh(options: BuildBouquetMeshOptions): BuiltBouquet
     };
   }
 
-  // Open airy garden cluster / single-stem (Video 4 @walls.ascii — zero wrap, fanned staggered blooms!)
+  // Open airy garden cluster / single-stem (Video 4 @walls.ascii — zero wrap, widely spaced glowing blooms on tall stems!)
   for (let i = 0; i < totalStems; i += 1) {
     const spec = expanded[i];
     if (!spec) continue;
     const frac = totalStems === 1 ? 0 : i / (totalStems - 1) - 0.5; // -0.5..0.5
-    const spreadX = totalStems === 1 ? 0 : frac * Math.min(2.3, 0.9 + totalStems * 0.28);
-    const staggerY =
+    const maxSpan = Math.min(3.5, 1.45 + totalStems * 0.44);
+    const spreadX = totalStems === 1 ? 0 : frac * maxSpan;
+    const archY =
       totalStems === 1
         ? 0
-        : (Math.cos(frac * Math.PI * 1.1) - 0.35) * 0.55 + (i % 2 === 0 ? 0.14 : -0.14);
-    const baseZ = totalStems === 1 ? 0 : Math.sin(i * GOLDEN_ANGLE) * 0.28;
+        : (Math.cos(frac * Math.PI * 1.15) - 0.22) * 0.72 + (i % 2 === 0 ? 0.26 : -0.24);
+    const baseZ = totalStems === 1 ? 0 : Math.sin(i * GOLDEN_ANGLE) * 0.38;
     const heightScale =
       spec.scale *
-      (totalStems === 1 ? 1.15 : 0.78 + 0.27 * Math.cos(frac * Math.PI) + (rng() - 0.5) * 0.08);
-    const rotZ = totalStems === 1 ? 0 : -spreadX * 0.34;
+      (totalStems === 1 ? 1.15 : 0.66 + 0.18 * Math.cos(frac * Math.PI) + (rng() - 0.5) * 0.06);
+    const rotZ = totalStems === 1 ? 0 : -spreadX * 0.22;
+
+    const gardenSpec =
+      totalStems > 1
+        ? {
+            ...spec.species.geometrySpec,
+            stemHeight: Math.min(2.8, spec.species.geometrySpec.stemHeight * 1.28),
+          }
+        : spec.species.geometrySpec;
 
     const built = buildFlowerMesh({
-      spec: spec.species.geometrySpec,
+      spec: gardenSpec,
       palette: spec.palette,
       scale: heightScale,
       seed: options.seed + i * 71 + 19,
@@ -367,9 +421,8 @@ export function buildBouquetMesh(options: BuildBouquetMeshOptions): BuiltBouquet
       bloomOrder: totalStems === 1 ? 0 : clamp01(Math.abs(frac) * 1.4),
     });
 
-    // Fan blooms outward from a compact lower stem cluster so all lilies shine individually
-    built.group.position.set(spreadX * 0.55, staggerY, baseZ);
-    built.group.rotation.set(0.08 + Math.abs(frac) * 0.12, 0, rotZ);
+    built.group.position.set(spreadX * 0.78, archY, baseZ);
+    built.group.rotation.set(0.05 + Math.abs(frac) * 0.08, 0, rotZ);
     group.add(built.group);
 
     flowerUnits.push({
@@ -378,7 +431,7 @@ export function buildBouquetMesh(options: BuildBouquetMeshOptions): BuiltBouquet
       stemGroup: built.stemGroup,
       bloomOrder: built.bloomOrder,
       swayPhase: built.swayPhase,
-      baseRotX: 0.08 + Math.abs(frac) * 0.12,
+      baseRotX: 0.05 + Math.abs(frac) * 0.08,
       baseRotZ: rotZ,
     });
   }

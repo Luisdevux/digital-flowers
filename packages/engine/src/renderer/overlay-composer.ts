@@ -103,7 +103,9 @@ export function renderSceneOverlay(options: OverlayRenderOptions): void {
 
   // Hanging gift tag anchored to ribbon only on wrapped bouquets
   const tagText = input.tagText;
-  const wrapActive = (input.sceneTemplate.wrapEnabled ?? true) && input.sceneTemplate.supportsBouquet;
+  const wrapActive =
+    (input.visual.animations?.wrapEnabled ?? input.sceneTemplate.wrapEnabled ?? true) &&
+    input.sceneTemplate.supportsBouquet;
   const showTag =
     wrapActive &&
     input.ribbon.hasTag &&

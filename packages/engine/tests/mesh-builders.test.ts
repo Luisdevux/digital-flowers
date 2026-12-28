@@ -6,9 +6,14 @@ import {
   buildBouquetMesh,
   buildButterflySwarm,
   buildEnvelopeMesh,
+  buildFallingPetalsMesh,
+  buildFirefliesMesh,
   buildFlowerMesh,
+  buildHeartConstellationMesh,
+  buildStarfieldMesh,
   disposeObjectTree,
   evaluateTimeline,
+  resolveEffectiveSceneConfig,
 } from '../src/index.js';
 
 function getAssetsByKind<K extends CatalogAsset['kind']>(
@@ -66,7 +71,8 @@ describe('3D lit botanical & scene mesh builders', () => {
   const seals = getAssetsByKind('seal');
   const templates = getAssetsByKind('scene_template');
 
-  it('builds valid 3D meshes for all 12 default flowers', () => {
+  it('builds valid 3D meshes for all 16 default flowers', () => {
+    expect(DEFAULT_FLOWERS).toHaveLength(16);
     const defaultPalette = requireItem(palettes[0], 'palette[0]').config;
     for (const species of DEFAULT_FLOWERS) {
       const paletteSlug = species.defaultPaletteSlugs[0];
@@ -138,8 +144,26 @@ describe('3D lit botanical & scene mesh builders', () => {
     }
   });
 
-  it('evaluates timeline cleanly across all 6 default scene templates', () => {
-    expect(templates.length).toBe(6);
+  it('builds and animates all composable atmosphere layers', () => {
+    const palette = requireItem(palettes[0], 'palette[0]').config;
+    const layers = [
+      buildFallingPetalsMesh({ palette, count: 16, seed: 11 }),
+      buildFirefliesMesh({ palette, count: 24, seed: 12 }),
+      buildStarfieldMesh({ count: 60, seed: 13 }),
+      buildHeartConstellationMesh({ palette, seed: 14 }),
+    ];
+
+    for (const layer of layers) {
+      layer.update(0, 0);
+      expect(layer.group.visible).toBe(false);
+      layer.update(2.4, 1);
+      expect(layer.group.visible).toBe(true);
+      disposeObjectTree(layer.group);
+    }
+  });
+
+  it('evaluates timeline cleanly across all 8 default scene templates and composable overrides', () => {
+    expect(templates.length).toBe(8);
     const letter = {
       envelopeColor: '#2a2226',
       sealSlug: 'wax-heart',
@@ -167,5 +191,31 @@ describe('3D lit botanical & scene mesh builders', () => {
       expect(end.stage).toBe(tpl.config.stages[tpl.config.stages.length - 1]);
       expect(end.bloomProgress).toBe(1);
     }
+
+    const baseShowcase = requireItem(
+      templates.find((t) => t.slug === 'bouquet-showcase'),
+      'bouquet-showcase',
+    ).config;
+    const effective = resolveEffectiveSceneConfig(baseShowcase, {
+      renderMode: 'ascii-3d',
+      glyphSetSlug: 'classic-ascii',
+      paletteSlug: 'blush-pink',
+      showLiveCode: false,
+      aspectPreset: '9:16',
+      particleIntensity: 1,
+      animations: {
+        introStyle: 'envelope-letter',
+        butterflyMode: 'morpho-solo',
+        heartConstellation: true,
+        fireflies: true,
+        starfield: true,
+        animationSpeed: 1.5,
+      },
+    });
+    expect(effective.supportsLetter).toBe(true);
+    expect(effective.stages[0]).toBe('sealed');
+    expect(effective.butterflyMode).toBe('morpho-solo');
+    expect(effective.heartConstellation).toBe(true);
+    expect(effective.animationSpeed).toBe(1.5);
   });
 });

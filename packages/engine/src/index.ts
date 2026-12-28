@@ -10,6 +10,7 @@ export * from './geometry/flower-mesh-builder.js';
 export * from './geometry/bouquet-mesh-builder.js';
 export * from './geometry/envelope-mesh-builder.js';
 export * from './geometry/butterfly-mesh-builder.js';
+export * from './geometry/atmosphere-builder.js';
 export * from './timeline/timeline.js';
 export * from './code-panel/live-code-generator.js';
 export * from './renderer/glyph-atlas.js';

@@ -1,4 +1,8 @@
-import type { GiftRenderMode } from '@digital-flowers/domain';
+import type {
+  GiftAsciiDensity,
+  GiftBackgroundPreset,
+  GiftRenderMode,
+} from '@digital-flowers/domain';
 import * as THREE from 'three';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import type { GlyphAtlas } from './glyph-atlas.js';
@@ -22,6 +26,7 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
   uniform float uRenderMode; // 0 = ascii-3d, 1 = particles, 2 = hybrid
   uniform float uTime;
   uniform vec3 uAuraColor;
+  uniform vec3 uBgColor;
 
   varying vec2 vUv;
 
@@ -34,74 +39,76 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
     vec3 c = clamp(linearRgb, vec3(0.0), vec3(1.0));
     float lum = sampleLum(c);
     if (lum < 0.0005) return vec3(0.0);
-    float liftedLum = pow(lum, 0.78);
+    float liftedLum = pow(lum, 0.8);
     vec3 huePreserved = c * (liftedLum / lum);
-    vec3 sat = mix(vec3(liftedLum), huePreserved, 1.38);
+    vec3 sat = mix(vec3(liftedLum), huePreserved, 1.32);
     return clamp(sat, vec3(0.0), vec3(1.0));
   }
 
   void main() {
     vec2 px = vUv * uResolution;
 
-    // Cinematic dark obsidian stage with subtle romantic aura
+    // Cinematic dark stage with customizable background tint + soft romantic radial aura
     float distCenter = length((vUv - vec2(0.5, 0.48)) * vec2(1.0, uResolution.y / max(1.0, uResolution.x)));
-    vec3 auraBg = vec3(0.012, 0.009, 0.016) + uAuraColor * exp(-distCenter * distCenter * 4.5) * 0.048;
+    vec3 auraBg = uBgColor + uAuraColor * exp(-distCenter * distCenter * 4.2) * 0.055;
+
+    // Full-resolution smooth lit 3D botanical sample — eliminates blocky pixel-art stair-stepping!
+    vec3 directColor = gradeColor(texture2D(tDiffuse, vUv).rgb);
+    float directLum = sampleLum(directColor);
 
     if (uRenderMode >= 1.5) {
       // HYBRID MODE: silky full-res lit 3D botanical mesh + delicate luminous ASCII lattice
-      vec3 direct = gradeColor(texture2D(tDiffuse, vUv).rgb);
-      float directLum = sampleLum(direct);
-      if (directLum < 0.018) {
+      if (directLum < 0.015) {
         gl_FragColor = vec4(auraBg, 1.0);
         return;
       }
 
-      float cell = max(5.0, uCellSize * 0.92);
+      float cell = max(4.5, uCellSize * 0.9);
       vec2 cellCoord = floor(px / cell);
       vec2 localUv = clamp(fract(px / cell), 0.06, 0.94);
       vec2 cellCenterUv = (cellCoord + 0.5) * cell / uResolution;
       vec3 cellCol = gradeColor(texture2D(tDiffuse, cellCenterUv).rgb);
       float cellLum = sampleLum(cellCol);
 
-      float glyphIdx = floor(clamp(pow(cellLum, 0.85), 0.08, 0.999) * uGlyphCount);
+      float glyphIdx = floor(clamp(pow(max(directLum, cellLum), 0.84), 0.08, 0.999) * uGlyphCount);
       float col = mod(glyphIdx, uAtlasCols);
       float row = floor(glyphIdx / uAtlasCols);
       vec2 atlasUv = vec2((col + localUv.x) / uAtlasCols, 1.0 - (row + localUv.y) / uAtlasRows);
       float glyphMask = texture2D(uAtlas, atlasUv).a;
 
-      vec3 outCol = direct * 0.84 + cellCol * 0.45 * glyphMask;
+      vec3 outCol = mix(auraBg, directColor * 0.88 + directColor * 0.42 * glyphMask, smoothstep(0.015, 0.045, directLum));
       gl_FragColor = vec4(outCol, 1.0);
       return;
     }
 
     if (uRenderMode > 0.5) {
       // PARTICLES MODE: dense glowing pointillist lattice
-      float cell = max(4.0, uCellSize * 0.72);
+      float cell = max(3.5, uCellSize * 0.68);
       vec2 cellCoord = floor(px / cell);
       vec2 localUv = fract(px / cell) - vec2(0.5);
       vec2 cellCenterUv = (cellCoord + 0.5) * cell / uResolution;
       vec3 cellCol = gradeColor(texture2D(tDiffuse, cellCenterUv).rgb);
       float lum = sampleLum(cellCol);
-      if (lum < 0.022) {
+      if (lum < 0.018) {
         gl_FragColor = vec4(auraBg, 1.0);
         return;
       }
       float dotR = mix(0.16, 0.46, clamp(lum, 0.0, 1.0));
       float dotMask = smoothstep(dotR, dotR * 0.25, length(localUv));
       float shimmer = 0.92 + 0.1 * sin(uTime * 2.2 + cellCoord.x * 0.7 + cellCoord.y * 1.1);
-      vec3 outCol = auraBg + cellCol * (0.14 + 1.4 * dotMask * shimmer);
+      vec3 outCol = auraBg + cellCol * (0.12 + 1.42 * dotMask * shimmer);
       gl_FragColor = vec4(outCol, 1.0);
       return;
     }
 
-    // ASCII-3D MODE: vibrant, glowing, razor-sharp monospace glyphs on velvety black!
-    float cell = max(5.0, uCellSize);
+    // ASCII-3D MODE: silky smooth hue-preserved botanical silhouette + razor-sharp monospace glyphs!
+    float cell = max(4.5, uCellSize);
     vec2 cellCoord = floor(px / cell);
     vec2 localUv = clamp(fract(px / cell), 0.06, 0.94);
     vec2 stepUv = cell / uResolution;
     vec2 centerUv = (cellCoord + 0.5) * stepUv;
 
-    // 5-tap sub-cell average for smooth anti-aliased shading
+    // 5-tap sub-cell average for stable anti-aliased glyph luminance choice
     vec3 c0 = texture2D(tDiffuse, centerUv).rgb;
     vec3 c1 = texture2D(tDiffuse, centerUv + vec2(stepUv.x * 0.24, stepUv.y * 0.24)).rgb;
     vec3 c2 = texture2D(tDiffuse, centerUv + vec2(-stepUv.x * 0.24, stepUv.y * 0.24)).rgb;
@@ -109,22 +116,25 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
     vec3 c4 = texture2D(tDiffuse, centerUv + vec2(-stepUv.x * 0.24, -stepUv.y * 0.24)).rgb;
     vec3 avgLinear = (c0 * 2.0 + c1 + c2 + c3 + c4) / 6.0;
     vec3 cellColor = gradeColor(avgLinear);
-    float lum = sampleLum(cellColor);
+    float cellLum = sampleLum(cellColor);
 
-    if (lum < 0.022) {
+    // Smooth silhouette alpha prevents jagged square blocks around petals & thin stems!
+    float silhouetteMask = smoothstep(0.014, 0.048, max(directLum, cellLum * 0.45));
+    if (silhouetteMask < 0.01) {
       gl_FragColor = vec4(auraBg, 1.0);
       return;
     }
 
-    // Edge gradient boost (Video 4 @walls.ascii) makes every petal lip, crease & bow pop!
-    float lumR = sampleLum(gradeColor(texture2D(tDiffuse, centerUv + vec2(stepUv.x, 0.0)).rgb));
-    float lumL = sampleLum(gradeColor(texture2D(tDiffuse, centerUv - vec2(stepUv.x, 0.0)).rgb));
-    float lumU = sampleLum(gradeColor(texture2D(tDiffuse, centerUv + vec2(0.0, stepUv.y)).rgb));
-    float lumD = sampleLum(gradeColor(texture2D(tDiffuse, centerUv - vec2(0.0, stepUv.y)).rgb));
+    // High-resolution edge gradient highlights every sculpted petal lip, crease & satin fold!
+    vec2 fineStep = vec2(1.5) / uResolution;
+    float lumR = sampleLum(gradeColor(texture2D(tDiffuse, vUv + vec2(fineStep.x, 0.0)).rgb));
+    float lumL = sampleLum(gradeColor(texture2D(tDiffuse, vUv - vec2(fineStep.x, 0.0)).rgb));
+    float lumU = sampleLum(gradeColor(texture2D(tDiffuse, vUv + vec2(0.0, fineStep.y)).rgb));
+    float lumD = sampleLum(gradeColor(texture2D(tDiffuse, vUv - vec2(0.0, fineStep.y)).rgb));
     float edgeMag = length(vec2(lumR - lumL, lumU - lumD));
-    float edgeBoost = clamp(edgeMag * 1.35, 0.0, 0.35);
+    float edgeBoost = clamp(edgeMag * 1.45, 0.0, 0.38);
 
-    float tone = clamp(pow(lum + edgeBoost, 0.78), 0.16, 0.999);
+    float tone = clamp(pow(max(cellLum, directLum * 0.85) + edgeBoost, 0.78), 0.14, 0.999);
     float glyphIdx = floor(tone * uGlyphCount);
     float col = mod(glyphIdx, uAtlasCols);
     float row = floor(glyphIdx / uAtlasCols);
@@ -134,13 +144,16 @@ const ASCII_FRAGMENT_SHADER = /* glsl */ `
     );
 
     float glyphMask = texture2D(uAtlas, atlasUv).a;
-    float shimmer = 0.96 + 0.06 * sin(uTime * 1.8 + cellCoord.x * 0.2 + cellCoord.y * 0.14);
+    float shimmer = 0.96 + 0.05 * sin(uTime * 1.8 + cellCoord.x * 0.2 + cellCoord.y * 0.14);
 
-    // Video 3 / 4 / 6 ASCII compositing: rich saturated color body + luminous monospace glyphs!
-    vec3 velvetUnder = cellColor * 0.40;
-    vec3 glyphTint = mix(cellColor, min(vec3(1.0), cellColor * 1.28 + vec3(0.12)), 0.45);
-    vec3 crispGlyph = glyphTint * (1.15 + edgeBoost * 0.75) * shimmer * glyphMask;
-    vec3 finalRgb = max(auraBg, velvetUnder + crispGlyph);
+    // Smooth full-res velvet body + crisp monospace ASCII characters strictly clipped to smooth form!
+    vec3 velvetUnder = directColor * 0.46;
+    vec3 baseTint = mix(cellColor, directColor, 0.55);
+    vec3 glyphTint = mix(baseTint, min(vec3(1.0), baseTint * 1.3 + vec3(0.11)), 0.48);
+    float glyphClip = smoothstep(0.012, 0.042, directLum);
+    vec3 crispGlyph = glyphTint * (1.16 + edgeBoost * 0.82) * shimmer * glyphMask * glyphClip;
+    vec3 composed = velvetUnder + crispGlyph;
+    vec3 finalRgb = mix(auraBg, max(auraBg, composed), silhouetteMask);
 
     gl_FragColor = vec4(finalRgb, 1.0);
   }
@@ -157,15 +170,59 @@ export function renderModeToUniform(mode: GiftRenderMode): number {
   }
 }
 
+export function resolveBackgroundHex(
+  preset: GiftBackgroundPreset | undefined,
+  customHex: string | undefined,
+): string {
+  if (preset === 'custom' && customHex !== undefined) {
+    return customHex;
+  }
+  switch (preset) {
+    case 'velvet-midnight':
+      return '#050814';
+    case 'rose-noir':
+      return '#11040b';
+    case 'starlit-indigo':
+      return '#08061a';
+    case 'warm-espresso':
+      return '#120a07';
+    case 'obsidian-night':
+    default:
+      return '#050307';
+  }
+}
+
+export function computeAsciiCellSize(
+  width: number,
+  height: number,
+  density: GiftAsciiDensity = 'balanced',
+): number {
+  const minSide = Math.min(width, height);
+  if (density === 'fine') {
+    return Math.max(4.4, Math.min(6.4, minSide / 118));
+  }
+  if (density === 'bold') {
+    return Math.max(6.2, Math.min(9.6, minSide / 72));
+  }
+  return Math.max(5.0, Math.min(7.6, minSide / 96));
+}
+
 export function createAsciiPostPass(options: {
   atlas: GlyphAtlas;
   width: number;
   height: number;
   renderMode: GiftRenderMode;
   auraHex: string;
+  bgHex?: string;
+  asciiDensity?: GiftAsciiDensity;
 }): ShaderPass {
   const auraColor = new THREE.Color(options.auraHex);
-  const cellSize = computeAsciiCellSize(options.width, options.height);
+  const bgColor = new THREE.Color(options.bgHex ?? '#050307');
+  const cellSize = computeAsciiCellSize(
+    options.width,
+    options.height,
+    options.asciiDensity ?? 'balanced',
+  );
 
   return new ShaderPass({
     vertexShader: ASCII_VERTEX_SHADER,
@@ -181,12 +238,7 @@ export function createAsciiPostPass(options: {
       uRenderMode: { value: renderModeToUniform(options.renderMode) },
       uTime: { value: 0 },
       uAuraColor: { value: new THREE.Vector3(auraColor.r, auraColor.g, auraColor.b) },
+      uBgColor: { value: new THREE.Vector3(bgColor.r, bgColor.g, bgColor.b) },
     },
   });
-}
-
-export function computeAsciiCellSize(width: number, height: number): number {
-  const minSide = Math.min(width, height);
-  // Crisp ~90–115 monospace columns: fine enough for rose spirals & clearly readable letters!
-  return Math.max(5.0, Math.min(8.0, minSide / 92));
 }
