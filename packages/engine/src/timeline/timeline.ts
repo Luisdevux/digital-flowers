@@ -121,8 +121,8 @@ export function computeTimelineSchedule(
     opening: 2.0,
     reading: minReadingSeconds,
     morphing: 2.8,
-    blooming: 8.4,
-    bloomed: 12.8,
+    blooming: 5.6,
+    bloomed: 16.5,
   };
 
   const rawTotal = stages.reduce((sum, stage) => sum + weights[stage], 0);

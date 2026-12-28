@@ -28,7 +28,8 @@ export function createGlyphAtlasTexture(
   const glyphCount = chars.length;
   const cols = Math.ceil(Math.sqrt(glyphCount));
   const rows = Math.ceil(glyphCount / cols);
-  const cellSize = 64;
+  // 96px oversampled padded cells + trilinear mipmaps prevent salt-and-pepper aliasing ("farinha") on small mobile screens!
+  const cellSize = 96;
 
   const canvas = document.createElement('canvas');
   canvas.width = cols * cellSize;
@@ -42,7 +43,7 @@ export function createGlyphAtlasTexture(
   ctx.fillStyle = '#ffffff';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = `700 ${Math.round(cellSize * 0.78)}px "${glyphSet.fontFamily}", ui-monospace, monospace`;
+  ctx.font = `600 ${Math.round(cellSize * 0.68)}px "${glyphSet.fontFamily}", ui-monospace, monospace`;
 
   for (let i = 0; i < glyphCount; i += 1) {
     const ch = chars[i] ?? '*';
@@ -54,9 +55,9 @@ export function createGlyphAtlasTexture(
   }
 
   const texture = new THREE.CanvasTexture(canvas);
-  texture.minFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.magFilter = THREE.LinearFilter;
-  texture.generateMipmaps = false;
+  texture.generateMipmaps = true;
   texture.needsUpdate = true;
 
   return { texture, glyphCount, cols, rows };

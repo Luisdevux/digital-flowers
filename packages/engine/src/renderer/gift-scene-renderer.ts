@@ -191,7 +191,8 @@ export class GiftSceneRenderer {
 
   constructor(options: GiftSceneRendererOptions = {}) {
     const dpr = options.pixelRatio ?? (typeof window !== 'undefined' ? window.devicePixelRatio : 1);
-    this.maxPixelRatio = Math.min(2, Math.max(1, dpr));
+    // Support up to 3x Super Retina XDR (iPhone 12/13/14/15) & 2x Retina (iPhone 11) cleanly!
+    this.maxPixelRatio = Math.min(3, Math.max(1, dpr));
     this.waitForSealInteraction = options.waitForSealInteraction ?? false;
   }
 
@@ -220,6 +221,7 @@ export class GiftSceneRenderer {
       powerPreference: 'high-performance',
       preserveDrawingBuffer: true,
     });
+    webglRenderer.setPixelRatio(this.maxPixelRatio);
     webglRenderer.setClearColor(0x000000, 1);
     webglRenderer.toneMapping = THREE.ACESFilmicToneMapping;
     webglRenderer.toneMappingExposure = 1.06;
@@ -253,10 +255,16 @@ export class GiftSceneRenderer {
     const camera = new THREE.PerspectiveCamera(40, aspectPresetToRatio(this.aspectPreset), 0.08, 100);
     camera.position.set(0, 0.55, 4.2);
 
-    const composer = new EffectComposer(webglRenderer);
+    // Hardware 4x MSAA WebGL2 render target + full Retina pixel ratio eliminates mobile blur & grain!
+    const msaaTarget = new THREE.WebGLRenderTarget(540, 960, {
+      type: THREE.UnsignedByteType,
+      samples: webglRenderer.capabilities.isWebGL2 ? 4 : 0,
+    });
+    const composer = new EffectComposer(webglRenderer, msaaTarget);
+    composer.setPixelRatio(this.maxPixelRatio);
     composer.addPass(new RenderPass(scene, camera));
 
-    const bloomPass = new UnrealBloomPass(new THREE.Vector2(540, 960), 0.2, 0.34, 0.58);
+    const bloomPass = new UnrealBloomPass(new THREE.Vector2(540, 960), 0.16, 0.28, 0.62);
 
     const burstGeometry = new THREE.BufferGeometry();
     burstGeometry.setAttribute('position', new THREE.BufferAttribute(this.burstPositions, 3));
@@ -574,12 +582,15 @@ export class GiftSceneRenderer {
     this.height = h;
 
     const dpr = this.maxPixelRatio;
-    this.outputCanvas.width = Math.round(w * dpr);
-    this.outputCanvas.height = Math.round(h * dpr);
+    const physW = Math.round(w * dpr);
+    const physH = Math.round(h * dpr);
+    this.outputCanvas.width = physW;
+    this.outputCanvas.height = physH;
     this.webglRenderer.setPixelRatio(dpr);
     this.webglRenderer.setSize(w, h, false);
+    this.composer.setPixelRatio(dpr);
     this.composer.setSize(w, h);
-    this.bloomPass.setSize(w, h);
+    this.bloomPass.setSize(physW, physH);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.recomputeAutoCameraRadius();
@@ -589,7 +600,7 @@ export class GiftSceneRenderer {
       const uRes = this.asciiPass.uniforms['uResolution'];
       const uCell = this.asciiPass.uniforms['uCellSize'];
       if (uRes && uRes.value instanceof THREE.Vector2) {
-        uRes.value.set(w * dpr, h * dpr);
+        uRes.value.set(physW, physH);
       }
       if (uCell) {
         uCell.value = computeAsciiCellSize(w, h, density) * dpr;
@@ -629,17 +640,19 @@ export class GiftSceneRenderer {
     }
 
     const dpr = this.maxPixelRatio;
+    const physW = Math.round(this.width * dpr);
+    const physH = Math.round(this.height * dpr);
     const density = input.visual.asciiDensity ?? 'balanced';
     const bgPreset = input.visual.backgroundPreset ?? input.sceneTemplate.backgroundPreset;
     const bgHex = resolveBackgroundHex(bgPreset, input.visual.customBackgroundColor);
 
     this.webglRenderer.toneMappingExposure = input.visual.ambientExposure ?? 1.06;
-    this.bloomPass.strength = 0.2 * (input.visual.bloomStrength ?? 1.0);
+    this.bloomPass.strength = 0.16 * (input.visual.bloomStrength ?? 1.0);
 
     const asciiPass = createAsciiPostPass({
       atlas,
-      width: this.width * dpr,
-      height: this.height * dpr,
+      width: physW,
+      height: physH,
       renderMode: input.visual.renderMode,
       auraHex: input.visualPalette.aura,
       bgHex,
