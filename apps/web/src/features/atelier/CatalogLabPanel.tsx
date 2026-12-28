@@ -1,5 +1,6 @@
 import type {
   CatalogAsset,
+  FlowerBotanicalForm,
   FlowerCenterStyle,
   FlowerGeometrySpec,
   FlowerLeafShape,
@@ -29,14 +30,15 @@ function toSlug(input: string): string {
 }
 
 const DEFAULT_GEOMETRY: FlowerGeometrySpec = {
-  petalLayers: 5,
+  botanicalForm: 'rosette',
+  petalLayers: 6,
   petalsPerLayer: 7,
   radialHarmonic: 5,
-  cupCurvature: 1.05,
-  spiralTwist: 0.48,
+  cupCurvature: 1.15,
+  spiralTwist: 0.55,
   bloomSpread: 1.05,
   centerStyle: 'spiral',
-  centerRadiusRatio: 0.18,
+  centerRadiusRatio: 0.16,
   stemCurvature: 0.12,
   stemHeight: 1.55,
   leafPairs: 2,
@@ -332,6 +334,29 @@ export function CatalogLabPanel({
             <p className="font-mono text-[10px] tracking-widest text-[#ff9bb3] uppercase">
               Geometria 3D ao vivo (arraste para testar)
             </p>
+            <label className="block text-[11px] text-[#c7b1b8]">
+              Família Botânica 3D
+              <select
+                value={geometry.botanicalForm ?? 'rosette'}
+                onChange={(e) => {
+                  updateGeom('botanicalForm', e.target.value as FlowerBotanicalForm);
+                }}
+                className="mt-1 w-full rounded-lg border border-[#2c2026] bg-[#0a0709] px-2.5 py-1.5 text-xs text-[#f5ecee]"
+              >
+                <option value="rosette">Roseta Espiral (Rosa / Peônia / Dália / Cravo)</option>
+                <option value="lily">Lírio 6 Pétalas com Pintas (Stargazer)</option>
+                <option value="goblet">Taça Fechada (Tulipa)</option>
+                <option value="daisy">Disco & Raios (Girassol / Margarida)</option>
+                <option value="orchid">Orquídea Phalaenopsis</option>
+                <option value="blossom-branch">Ramo com Flores 5 Pétalas (Sakura)</option>
+                <option value="spike">Espiga Aromática (Lavanda)</option>
+                <option value="calla">Trombeta Escultural (Copo-de-Leite)</option>
+                <option value="spider-lily">Umbela com Estames Longos (Lírio-Aranha)</option>
+                <option value="babys-breath">Nuvem de Mini Estrelas (Mosquitinho)</option>
+                <option value="hydrangea">Globo de Floretes (Hortênsia)</option>
+                <option value="lotus">Pétalas em Camadas (Flor de Lótus)</option>
+              </select>
+            </label>
             <div className="grid grid-cols-2 gap-3 text-[11px] text-[#c7b1b8]">
               <label>
                 Camadas: {geometry.petalLayers}

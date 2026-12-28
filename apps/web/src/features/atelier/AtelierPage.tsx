@@ -2,8 +2,15 @@ import type {
   CatalogAsset,
   CreateGiftInput,
   FlowerSpecies,
+  GiftAnimationConfig,
   GiftArrangement,
+  GiftAsciiDensity,
   GiftAspectPreset,
+  GiftBackgroundPreset,
+  GiftBloomStyle,
+  GiftButterflyMode,
+  GiftCameraChoreography,
+  GiftIntroStyle,
   GiftMusic,
   GiftRenderMode,
   GiftResponseDto,
@@ -12,6 +19,7 @@ import type {
 import {
   captureSceneSnapshot,
   exportSceneVideo,
+  resolveEffectiveSceneConfig,
   type GiftSceneInput,
   type GiftSceneRenderer,
   type TimelineSnapshot,
@@ -46,8 +54,9 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { buildQrSvgBlob, QrCodeSvg } from '../../components/QrCodeSvg';
+import { MusicSnippetPicker } from '../../components/MusicSnippetPicker';
 import { SceneCanvas } from '../../components/SceneCanvas';
-import { formatSeconds, SpotifyEmbed } from '../../components/SpotifyEmbed';
+import { SpotifyEmbed } from '../../components/SpotifyEmbed';
 import { apiClient, ApiClientError, type DynamicCatalog } from '../../core/api-client';
 import {
   createInitialGiftDraft,
@@ -112,24 +121,25 @@ const BOUQUET_PRESETS: readonly PresetDef[] = [
     label: 'Lírios & Rosas + Morpho',
     arrangement: 'spiral-classic',
     paletteSlug: 'blush-pink',
-    wrapSlug: 'translucent-veil',
+    wrapSlug: 'blush-silk',
     ribbonSlug: 'cream-satin',
     sceneTemplateSlug: 'cinema-close-up',
     items: [
       { flowerSlug: 'stargazer-lily', quantity: 3, paletteSlug: 'blush-pink' },
       { flowerSlug: 'classic-rose', quantity: 5, paletteSlug: 'velvet-crimson' },
+      { flowerSlug: 'babys-breath', quantity: 2, paletteSlug: 'champagne-ivory' },
     ],
   },
   {
-    label: 'Buquê das Borboletas',
+    label: 'Nuvem Bridal + Borboletas',
     arrangement: 'dome',
-    paletteSlug: 'sunlit-gold',
-    wrapSlug: 'kraft-artisan',
-    ribbonSlug: 'cream-satin',
+    paletteSlug: 'champagne-ivory',
+    wrapSlug: 'translucent-veil',
+    ribbonSlug: 'champagne-satin',
     sceneTemplateSlug: 'butterfly-bouquet',
     items: [
-      { flowerSlug: 'blush-peony', quantity: 4, paletteSlug: 'moonlight-white' },
-      { flowerSlug: 'classic-rose', quantity: 5, paletteSlug: 'sunlit-gold' },
+      { flowerSlug: 'babys-breath', quantity: 8, paletteSlug: 'champagne-ivory' },
+      { flowerSlug: 'classic-rose', quantity: 3, paletteSlug: 'moonlight-white' },
     ],
   },
   {
@@ -144,14 +154,40 @@ const BOUQUET_PRESETS: readonly PresetDef[] = [
     ],
   },
   {
-    label: 'Lírio-Aranha',
+    label: 'Lírio-Aranha Luar',
     arrangement: 'dome',
-    paletteSlug: 'velvet-crimson',
+    paletteSlug: 'scarlet-ember',
     wrapSlug: 'midnight-layer',
     ribbonSlug: 'velvet-burgundy',
-    sceneTemplateSlug: 'garden-breeze',
+    sceneTemplateSlug: 'spider-lily-moonlight',
     items: [
-      { flowerSlug: 'red-spider-lily', quantity: 3, paletteSlug: 'velvet-crimson' },
+      { flowerSlug: 'red-spider-lily', quantity: 3, paletteSlug: 'scarlet-ember' },
+    ],
+  },
+  {
+    label: 'Carta + Borboletas + Coração',
+    arrangement: 'spiral-classic',
+    paletteSlug: 'blush-pink',
+    wrapSlug: 'blush-silk',
+    ribbonSlug: 'champagne-satin',
+    sceneTemplateSlug: 'letter-butterflies-bouquet',
+    items: [
+      { flowerSlug: 'classic-rose', quantity: 5, paletteSlug: 'blush-pink' },
+      { flowerSlug: 'babys-breath', quantity: 3, paletteSlug: 'champagne-ivory' },
+      { flowerSlug: 'blush-peony', quantity: 2, paletteSlug: 'moonlight-white' },
+    ],
+  },
+  {
+    label: 'Hortênsia & Lótus Imperial',
+    arrangement: 'dome',
+    paletteSlug: 'sapphire-mist',
+    wrapSlug: 'translucent-veil',
+    ribbonSlug: 'cream-satin',
+    sceneTemplateSlug: 'bouquet-showcase',
+    items: [
+      { flowerSlug: 'blue-hydrangea', quantity: 3, paletteSlug: 'sapphire-mist' },
+      { flowerSlug: 'lotus-blossom', quantity: 2, paletteSlug: 'blush-pink' },
+      { flowerSlug: 'babys-breath', quantity: 2, paletteSlug: 'moonlight-white' },
     ],
   },
   {
@@ -163,19 +199,7 @@ const BOUQUET_PRESETS: readonly PresetDef[] = [
     sceneTemplateSlug: 'bouquet-showcase',
     items: [
       { flowerSlug: 'golden-sunflower', quantity: 3, paletteSlug: 'sunlit-gold' },
-      { flowerSlug: 'meadow-daisy', quantity: 6, paletteSlug: 'moonlight-white' },
-    ],
-  },
-  {
-    label: 'Sakura & Peônia',
-    arrangement: 'cascade',
-    paletteSlug: 'blush-pink',
-    wrapSlug: 'translucent-veil',
-    ribbonSlug: 'cream-satin',
-    sceneTemplateSlug: 'bouquet-showcase',
-    items: [
-      { flowerSlug: 'blush-peony', quantity: 4, paletteSlug: 'blush-pink' },
-      { flowerSlug: 'sakura-branch', quantity: 2, paletteSlug: 'moonlight-white' },
+      { flowerSlug: 'meadow-daisy', quantity: 5, paletteSlug: 'moonlight-white' },
     ],
   },
 ];
@@ -323,6 +347,7 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
       visual: {
         ...draft.visual,
         paletteSlug: palettes.some((p) => p.slug === preset.paletteSlug) ? preset.paletteSlug : draft.visual.paletteSlug,
+        animations: undefined,
       },
     });
     showToast(`Preset aplicado: ${preset.label}`);
@@ -436,7 +461,7 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
     }
   };
 
-  const handleAttachManualSpotify = (): void => {
+  const handleAttachManualSpotify = async (): Promise<void> => {
     if (draft === null) return;
     const trackId = extractSpotifyTrackId(manualTrackUrl);
     if (trackId === null) {
@@ -444,28 +469,51 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
       return;
     }
     setError(null);
-    setDraft({
-      ...draft,
-      music: {
-        provider: 'spotify',
-        trackId,
-        title: 'Música do Spotify',
-        artist: 'Link anexado',
-        startAtSeconds: 0,
-      },
-    });
-    setManualTrackUrl('');
-    showToast('Faixa do Spotify anexada.');
+    setSpotifySearching(true);
+    try {
+      const resolved = await apiClient.getSpotifyTrack(trackId);
+      setDraft({
+        ...draft,
+        music: {
+          ...resolved,
+          startAtSeconds: 0,
+        },
+      });
+      setManualTrackUrl('');
+      showToast(
+        resolved.previewUrl
+          ? `Faixa anexada com autoplay: ${resolved.title}`
+          : `Faixa anexada: ${resolved.title}`,
+      );
+    } catch {
+      setDraft({
+        ...draft,
+        music: {
+          provider: 'spotify',
+          trackId,
+          title: 'Música do Spotify',
+          artist: 'Link anexado',
+          startAtSeconds: 0,
+        },
+      });
+      setManualTrackUrl('');
+      showToast('Faixa do Spotify anexada.');
+    } finally {
+      setSpotifySearching(false);
+    }
   };
 
-  const handleUpdateMusicStart = (seconds: number): void => {
-    if (draft?.music === null || draft?.music === undefined) return;
-    const safe = Math.max(0, Math.min(3600, Math.floor(seconds)));
+  const updateAnimations = (patch: Partial<GiftAnimationConfig>): void => {
+    if (draft === null) return;
+    const merged: GiftAnimationConfig = {
+      ...(draft.visual.animations ?? {}),
+      ...patch,
+    };
     setDraft({
       ...draft,
-      music: {
-        ...draft.music,
-        startAtSeconds: safe,
+      visual: {
+        ...draft.visual,
+        animations: merged,
       },
     });
   };
@@ -553,15 +601,30 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
   ];
 
   const activeMusicStart = draft.music?.startAtSeconds ?? 0;
+  const activeTemplateConfig =
+    sceneTemplates.find((tpl) => tpl.slug === draft.sceneTemplateSlug)?.config ??
+    sceneTemplates[0]?.config;
+  const effectiveAnim =
+    activeTemplateConfig !== undefined
+      ? resolveEffectiveSceneConfig(activeTemplateConfig, draft.visual)
+      : null;
 
   return (
     <div className="flex min-h-[100dvh] w-full flex-col overflow-x-hidden bg-[#050406] text-[#f5ecee]">
       {/* Header */}
       <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-[#2c2026] bg-[#0c080b]/95 px-3 py-2 backdrop-blur-md sm:px-5 sm:py-2.5">
         <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#e8436d]/40 bg-[#e8436d]/10 text-[#ff9bb3]">
-            <Flower2 className="h-4 w-4" />
-          </div>
+          {user.avatarUrl ? (
+            <img
+              src={user.avatarUrl}
+              alt={user.displayName}
+              className="h-8 w-8 shrink-0 rounded-full border border-[#e8436d]/50 object-cover"
+            />
+          ) : (
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#e8436d]/40 bg-[#e8436d]/10 text-[#ff9bb3]">
+              <Flower2 className="h-4 w-4" />
+            </div>
+          )}
           <div className="min-w-0">
             <h1
               className="truncate text-lg leading-none font-semibold sm:text-xl"
@@ -789,6 +852,27 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
                               </select>
                             </label>
                           </div>
+                          <label className="mt-2 block text-[11px] text-[#b89fa7]">
+                            Tamanho da flor: {(item.scale ?? 1).toFixed(2)}×
+                            <input
+                              type="range"
+                              min={0.5}
+                              max={1.6}
+                              step={0.05}
+                              value={item.scale ?? 1}
+                              onChange={(e) => {
+                                const sc = Number(e.target.value);
+                                const nextItems = draft.bouquet.items.map((it, idx) =>
+                                  idx === index ? { ...it, scale: sc } : it,
+                                );
+                                setDraft({
+                                  ...draft,
+                                  bouquet: { ...draft.bouquet, items: nextItems },
+                                });
+                              }}
+                              className="mt-1 w-full accent-[#e8436d]"
+                            />
+                          </label>
                         </div>
                       );
                     })}
@@ -1224,26 +1308,282 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
                     />
                   </label>
 
-                  <label className="block text-xs text-[#d4bec5]">
-                    Intensidade de pétalas flutuantes: {draft.visual.particleIntensity.toFixed(1)}
-                    <input
-                      type="range"
-                      min={0.2}
-                      max={2}
-                      step={0.1}
-                      value={draft.visual.particleIntensity}
-                      onChange={(e) => {
-                        setDraft({
-                          ...draft,
-                          visual: {
-                            ...draft.visual,
-                            particleIntensity: Number(e.target.value),
-                          },
-                        });
-                      }}
-                      className="mt-1 w-full accent-[#e8436d]"
-                    />
-                  </label>
+                  {/* Composable Animations & Atmosphere Mixer */}
+                  {effectiveAnim !== null && (
+                    <div className="space-y-3 rounded-xl border border-[#e8436d]/30 bg-[#150d13] p-3">
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono text-[10px] tracking-widest text-[#ff9bb3] uppercase">
+                          Combinar Animações & Atmosfera
+                        </span>
+                        {draft.visual.animations !== undefined && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDraft({
+                                ...draft,
+                                visual: { ...draft.visual, animations: undefined },
+                              });
+                            }}
+                            className="text-[10px] text-[#b89fa7] hover:text-[#ff9bb3] hover:underline"
+                          >
+                            resetar cena
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                        <label className="text-[11px] text-[#d4bec5]">
+                          Abertura / Intro
+                          <select
+                            value={effectiveAnim.introStyle}
+                            onChange={(e) => {
+                              updateAnimations({ introStyle: e.target.value as GiftIntroStyle });
+                            }}
+                            className="mt-1 w-full rounded-lg border border-[#2c2026] bg-[#0a0709] px-2.5 py-1.5 text-xs text-[#f5ecee]"
+                          >
+                            <option value="envelope-letter">Envelope + Carta</option>
+                            <option value="vortex-materialize">Vórtice de Pétalas</option>
+                            <option value="stem-growth">Caules Crescendo</option>
+                            <option value="none">Direto no Buquê</option>
+                          </select>
+                        </label>
+
+                        <label className="text-[11px] text-[#d4bec5]">
+                          Estilo de Desabrochar
+                          <select
+                            value={effectiveAnim.bloomStyle}
+                            onChange={(e) => {
+                              updateAnimations({ bloomStyle: e.target.value as GiftBloomStyle });
+                            }}
+                            className="mt-1 w-full rounded-lg border border-[#2c2026] bg-[#0a0709] px-2.5 py-1.5 text-xs text-[#f5ecee]"
+                          >
+                            <option value="sequential">Sequencial (Centro → Borda)</option>
+                            <option value="spiral-wave">Onda Espiral</option>
+                            <option value="simultaneous">Simultâneo</option>
+                          </select>
+                        </label>
+
+                        <label className="text-[11px] text-[#d4bec5]">
+                          Borboletas 3D
+                          <select
+                            value={effectiveAnim.butterflyMode}
+                            onChange={(e) => {
+                              updateAnimations({
+                                butterflyMode: e.target.value as GiftButterflyMode,
+                              });
+                            }}
+                            className="mt-1 w-full rounded-lg border border-[#2c2026] bg-[#0a0709] px-2.5 py-1.5 text-xs text-[#f5ecee]"
+                          >
+                            <option value="none">Sem borboletas</option>
+                            <option value="morpho-solo">Borboleta Morpho Azul</option>
+                            <option value="golden-swarm">Enxame Dourado</option>
+                            <option value="palette-swarm">Enxame da Paleta</option>
+                          </select>
+                        </label>
+
+                        <label className="text-[11px] text-[#d4bec5]">
+                          Coreografia de Câmera
+                          <select
+                            value={effectiveAnim.cameraChoreography}
+                            onChange={(e) => {
+                              updateAnimations({
+                                cameraChoreography: e.target.value as GiftCameraChoreography,
+                              });
+                            }}
+                            className="mt-1 w-full rounded-lg border border-[#2c2026] bg-[#0a0709] px-2.5 py-1.5 text-xs text-[#f5ecee]"
+                          >
+                            <option value="gentle-sway">Balanço Suave</option>
+                            <option value="macro-closeup">Close-up Macro</option>
+                            <option value="turntable-360">Giro 360° Contínuo</option>
+                            <option value="dramatic-rise">Subida Dramática</option>
+                            <option value="static-orbit">Órbita Estática</option>
+                          </select>
+                        </label>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <span className="font-mono text-[9px] tracking-widest text-[#9f868f] uppercase">
+                          Camadas Combináveis (ative quantas quiser)
+                        </span>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {(
+                            [
+                              { key: 'fallingPetals', label: 'Pétalas 3D Caindo', value: effectiveAnim.fallingPetals },
+                              { key: 'fireflies', label: 'Vaga-lumes Dourados', value: effectiveAnim.fireflies },
+                              { key: 'starfield', label: 'Céu Estrelado', value: effectiveAnim.starfield },
+                              { key: 'heartConstellation', label: 'Constelação Coração', value: effectiveAnim.heartConstellation },
+                              { key: 'breezeSwirl', label: 'Brisa Intensa', value: effectiveAnim.breezeSwirl },
+                              { key: 'wrapEnabled', label: 'Embrulho & Laço', value: effectiveAnim.wrapEnabled },
+                            ] as const
+                          ).map((toggle) => (
+                            <button
+                              key={toggle.key}
+                              type="button"
+                              onClick={() => {
+                                updateAnimations({ [toggle.key]: !toggle.value });
+                              }}
+                              className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-[11px] transition ${
+                                toggle.value
+                                  ? 'border-[#e8436d] bg-[#e8436d]/20 text-[#ffd1df]'
+                                  : 'border-[#2c2026] bg-[#0b070a] text-[#9f868f] hover:border-[#e8436d]/40'
+                              }`}
+                            >
+                              <span className="truncate">{toggle.label}</span>
+                              <span className="ml-1 font-mono text-[9px]">
+                                {toggle.value ? 'ON' : 'OFF'}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <label className="block text-[11px] text-[#c7b1b8]">
+                        Velocidade da Animação: {effectiveAnim.animationSpeed.toFixed(1)}×
+                        <input
+                          type="range"
+                          min={0.5}
+                          max={2.0}
+                          step={0.1}
+                          value={effectiveAnim.animationSpeed}
+                          onChange={(e) => {
+                            updateAnimations({ animationSpeed: Number(e.target.value) });
+                          }}
+                          className="mt-1 w-full accent-[#e8436d]"
+                        />
+                      </label>
+                    </div>
+                  )}
+
+                  {/* Stage Background & Optical Fine Tuning */}
+                  <div className="space-y-3 rounded-xl border border-[#2c2026] bg-[#140d12] p-3">
+                    <span className="font-mono text-[10px] tracking-widest text-[#b89fa7] uppercase">
+                      Palco, Densidade ASCII & Luz
+                    </span>
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      <label className="text-[11px] text-[#d4bec5]">
+                        Cenário de Fundo
+                        <select
+                          value={draft.visual.backgroundPreset ?? 'obsidian-night'}
+                          onChange={(e) => {
+                            setDraft({
+                              ...draft,
+                              visual: {
+                                ...draft.visual,
+                                backgroundPreset: e.target.value as GiftBackgroundPreset,
+                              },
+                            });
+                          }}
+                          className="mt-1 w-full rounded-lg border border-[#2c2026] bg-[#0a0709] px-2.5 py-1.5 text-xs text-[#f5ecee]"
+                        >
+                          <option value="obsidian-night">Obsidiana Profunda</option>
+                          <option value="velvet-midnight">Meia-Noite Azulada</option>
+                          <option value="rose-noir">Rosa Noir</option>
+                          <option value="starlit-indigo">Índigo Estrelar</option>
+                          <option value="warm-espresso">Café Quente</option>
+                          <option value="custom">Cor Personalizada</option>
+                        </select>
+                      </label>
+
+                      <label className="text-[11px] text-[#d4bec5]">
+                        Densidade ASCII
+                        <select
+                          value={draft.visual.asciiDensity ?? 'balanced'}
+                          onChange={(e) => {
+                            setDraft({
+                              ...draft,
+                              visual: {
+                                ...draft.visual,
+                                asciiDensity: e.target.value as GiftAsciiDensity,
+                              },
+                            });
+                          }}
+                          className="mt-1 w-full rounded-lg border border-[#2c2026] bg-[#0a0709] px-2.5 py-1.5 text-xs text-[#f5ecee]"
+                        >
+                          <option value="fine">Fina (Ultra Detalhada)</option>
+                          <option value="balanced">Equilibrada</option>
+                          <option value="bold">Marcante (Glifos Maiores)</option>
+                        </select>
+                      </label>
+                    </div>
+
+                    {draft.visual.backgroundPreset === 'custom' && (
+                      <label className="flex items-center justify-between text-[11px] text-[#d4bec5]">
+                        <span>Cor de fundo personalizada</span>
+                        <input
+                          type="color"
+                          value={draft.visual.customBackgroundColor ?? '#0a0408'}
+                          onChange={(e) => {
+                            setDraft({
+                              ...draft,
+                              visual: {
+                                ...draft.visual,
+                                customBackgroundColor: e.target.value,
+                              },
+                            });
+                          }}
+                          className="h-7 w-16 cursor-pointer rounded border border-[#2c2026] bg-[#0a0709]"
+                        />
+                      </label>
+                    )}
+
+                    <div className="grid grid-cols-2 gap-2.5 text-[11px] text-[#c7b1b8]">
+                      <label>
+                        Brilho / Bloom: {(draft.visual.bloomStrength ?? 1.0).toFixed(1)}
+                        <input
+                          type="range"
+                          min={0}
+                          max={2}
+                          step={0.1}
+                          value={draft.visual.bloomStrength ?? 1.0}
+                          onChange={(e) => {
+                            setDraft({
+                              ...draft,
+                              visual: { ...draft.visual, bloomStrength: Number(e.target.value) },
+                            });
+                          }}
+                          className="mt-1 w-full accent-[#e8436d]"
+                        />
+                      </label>
+                      <label>
+                        Exposição: {(draft.visual.ambientExposure ?? 1.06).toFixed(2)}
+                        <input
+                          type="range"
+                          min={0.65}
+                          max={1.6}
+                          step={0.05}
+                          value={draft.visual.ambientExposure ?? 1.06}
+                          onChange={(e) => {
+                            setDraft({
+                              ...draft,
+                              visual: { ...draft.visual, ambientExposure: Number(e.target.value) },
+                            });
+                          }}
+                          className="mt-1 w-full accent-[#e8436d]"
+                        />
+                      </label>
+                    </div>
+
+                    <label className="block text-[11px] text-[#c7b1b8]">
+                      Intensidade de partículas: {draft.visual.particleIntensity.toFixed(1)}
+                      <input
+                        type="range"
+                        min={0.2}
+                        max={2}
+                        step={0.1}
+                        value={draft.visual.particleIntensity}
+                        onChange={(e) => {
+                          setDraft({
+                            ...draft,
+                            visual: {
+                              ...draft.visual,
+                              particleIntensity: Number(e.target.value),
+                            },
+                          });
+                        }}
+                        className="mt-1 w-full accent-[#e8436d]"
+                      />
+                    </label>
+                  </div>
 
                   <label className="flex cursor-pointer items-center justify-between rounded-xl border border-[#2c2026] bg-[#150e13] px-4 py-3">
                     <div>
@@ -1292,60 +1632,18 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
                         </button>
                       </div>
 
+                      <MusicSnippetPicker
+                        music={draft.music}
+                        onChange={(nextMusic) => {
+                          setDraft({ ...draft, music: nextMusic });
+                        }}
+                      />
+
                       <SpotifyEmbed
                         trackId={draft.music.trackId}
                         startAtSeconds={activeMusicStart}
                         compact={true}
                       />
-
-                      <div className="space-y-2 rounded-lg border border-[#2c2026] bg-[#0e090c] p-2.5">
-                        <div className="flex items-center justify-between text-[11px]">
-                          <span className="text-[#d4bec5]">Trecho inicial da música</span>
-                          <span className="font-mono font-medium text-[#ff9bb3]">
-                            {formatSeconds(activeMusicStart)}
-                          </span>
-                        </div>
-                        <input
-                          type="range"
-                          min={0}
-                          max={300}
-                          step={1}
-                          value={Math.min(300, activeMusicStart)}
-                          onChange={(e) => {
-                            handleUpdateMusicStart(Number(e.target.value));
-                          }}
-                          className="w-full accent-[#e8436d]"
-                        />
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {[0, 30, 45, 60, 90, 120].map((sec) => (
-                            <button
-                              key={sec}
-                              type="button"
-                              onClick={() => {
-                                handleUpdateMusicStart(sec);
-                              }}
-                              className={`rounded-md border px-2 py-0.5 font-mono text-[10px] transition ${
-                                activeMusicStart === sec
-                                  ? 'border-[#e8436d] bg-[#e8436d]/20 text-[#ffb3c6]'
-                                  : 'border-[#2c2026] text-[#b89fa7] hover:border-[#e8436d]/60'
-                              }`}
-                            >
-                              {formatSeconds(sec)}
-                            </button>
-                          ))}
-                          <input
-                            type="number"
-                            min={0}
-                            max={3600}
-                            value={activeMusicStart}
-                            onChange={(e) => {
-                              handleUpdateMusicStart(Number(e.target.value));
-                            }}
-                            title="Segundos exatos"
-                            className="ml-auto w-16 rounded-md border border-[#2c2026] bg-[#0a0709] px-1.5 py-0.5 text-center font-mono text-[10px] text-[#f5ecee]"
-                          />
-                        </div>
-                      </div>
                     </div>
                   )}
 
@@ -1418,6 +1716,11 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
                             </p>
                             <p className="truncate text-[11px] text-[#9f868f]">{track.artist}</p>
                           </div>
+                          {track.previewUrl && (
+                            <span className="shrink-0 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[9px] text-emerald-300">
+                              autoplay
+                            </span>
+                          )}
                         </button>
                       ))}
                     </div>
@@ -1439,8 +1742,11 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
                       />
                       <button
                         type="button"
-                        onClick={handleAttachManualSpotify}
-                        className="rounded-xl border border-[#2c2026] bg-[#181116] px-3 py-2 text-xs text-[#f5ecee] hover:border-[#e8436d]"
+                        disabled={spotifySearching}
+                        onClick={() => {
+                          void handleAttachManualSpotify();
+                        }}
+                        className="rounded-xl border border-[#2c2026] bg-[#181116] px-3 py-2 text-xs text-[#f5ecee] hover:border-[#e8436d] disabled:opacity-50"
                       >
                         Anexar
                       </button>

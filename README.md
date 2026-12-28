@@ -58,20 +58,18 @@ Inspirado em animações procedurais românticas em código, construído 100% em
 ## 🚀 Módulos e Funcionalidades
 
 1. **Catálogo Botânico 100% Paramétrico (Zero Hardcode):**
-   - Não existe `if (flower === 'rose')` no motor. Cada espécie é um documento no MongoDB contendo parâmetros matemáticos (`petalLayers`, `petalsPerLayer`, `radialHarmonic`, `cupCurvature`, `spiralTwist`, `bloomSpread`, `centerStyle`, `stemCurvature`, `leafPairs`, `leafShape`, `headCount`).
-   - Seed inicial idempotente com **12 espécies de flores** (*Rosa Clássica, Tulipa Aveludada, Girassol Dourado, Lírio Stargazer, Orquídea da Lua, Peônia Rosada, Margarida do Campo, Lavanda de Provença, Flor de Cerejeira, Dália Carmim, Cravo Aveludado e Copo-de-Leite*), **6 paletas**, **4 embrulhos**, **3 laços**, **4 lacres**, **3 conjuntos ASCII** e **3 templates de cena**.
-2. **Motor Gráfico WebGL2 / Three.js em Tempo Real (`60 FPS`):**
-   - Atlas dinâmico de caracteres ASCII (suporta personalizar os glifos com letras da própria carta ou nome da pessoa!).
-   - Três modos gráficos (`ascii-3d`, `particles`, `hybrid`), pós-processamento **Bloom/Glow**, morphing em GPU (envelope → partículas → flor/buquê) e parallax/órbita suave ao ponteiro/toque.
-   - Painel opcional **Código Vivo** que gera dinamicamente código refletindo exatamente as flores, cores, frases, música e estágio atual.
-3. **Ateliê da Floricultura (`/`):**
-   - Estúdio com preview ao vivo em `9:16`, `1:1` ou `16:9`, scrubber de timeline e 5 abas (**Buquê**, **Carta**, **Visual**, **Música**, **Entrega & Presentes salvos**).
-   - Exportação direta no navegador para **vídeo (MP4 / WebM)** e **imagem PNG**.
-4. **Experiência Privada da Destinatária (`/g/:shareToken`):**
-   - Tela cheia mobile-first sem chrome de edição, com link criptograficamente aleatório (256 bits) e proteção opcional por **pergunta secreta / PIN** com bloqueio anti-força-bruta.
-   - Botão *"Toque para abrir seu presente"* dispara a abertura do lacre, a animação e o player **Spotify Embed** em sincronia.
-5. **Integração Segura com Spotify:**
-   - Busca de faixas via proxy OAuth2 Client Credentials no backend (com cache em memória, timeout de 5s e validação estrita) + fallback para colar link/ID oficial de 22 caracteres.
+   - Não existe `if (flower === 'rose')` no motor. Cada espécie é um documento no MongoDB contendo parâmetros matemáticos (`botanicalForm`, `petalLayers`, `petalsPerLayer`, `radialHarmonic`, `cupCurvature`, `spiralTwist`, `bloomSpread`, `centerStyle`, `stemCurvature`, `leafPairs`, `leafShape`, `headCount`).
+   - Seed inicial idempotente com **16 espécies de flores** (*Rosa Clássica, Tulipa Aveludada, Girassol Dourado, Lírio Stargazer, Orquídea da Lua, Peônia Rosada, Margarida do Campo, Lavanda de Provença, Flor de Cerejeira, Dália Carmim, Cravo Aveludado, Copo-de-Leite, Lírio-Aranha Vermelho, Mosquitinho/Gipsófila, Hortênsia Imperial e Flor de Lótus*), **9 paletas**, **5 embrulhos**, **4 laços**, **4 lacres**, **3 conjuntos ASCII** e **8 templates de cena**.
+2. **Motor Gráfico WebGL2 / Three.js com Animações Combináveis (`60 FPS`):**
+   - Pós-processamento ASCII sobre silhueta 3D suavizada de alta definição (`fine` / `balanced` / `bold`), **3 modos gráficos** (`ascii-3d`, `particles`, `hybrid`), **Bloom/Glow** ajustável, exposição e cenários de fundo personalizáveis (incluindo cor hex livre).
+   - **Estúdio de Animações Combináveis:** misture livremente qualquer introdução (*Envelope + Carta*, *Vórtice de Pétalas*, *Caules Crescendo*, *Direto no Buquê*), estilo de abertura, borboletas 3D (*Morpho Azul*, *Enxame Dourado*, *Enxame da Paleta*), coreografia de câmera (*Balanço*, *Macro Close-up*, *Giro 360°*, *Subida Dramática*), **pétalas 3D caindo**, **vaga-lumes dourados**, **céu estrelado**, **constelação de coração** e **órbita 360° + zoom interativo**.
+3. **Autenticação Local + Google OAuth 2.0 (Auto-Cadastro):**
+   - Login por e-mail/senha (`scrypt` RFC 7914) ou **Continuar com Google** (OAuth 2.0 Authorization Code + PKCE S256 + verificação criptográfica RS256 via Google JWKS nativa em `node:crypto`), criando a conta de criador automaticamente no primeiro acesso ou vinculando contas existentes pelo e-mail verificado.
+4. **Ateliê da Floricultura (`/`) & Laboratório de Catálogo:**
+   - Estúdio responsivo (Desktop e Mobile) com 8 presets inspirados em vídeos, controle individual de escala/paleta/quantidade por flor, **Catálogo Lab** para cadastrar novas flores e paletas 3D ao vivo, e exportação para **vídeo (MP4 / WebM)**, **PNG** e **QR Code SVG**.
+5. **Experiência Privada (`/g/:shareToken`) com Autoplay Musical Garantido:**
+   - Tela cheia mobile-first (`100dvh`) com link aleatório de 256 bits e proteção opcional por **pergunta secreta / PIN**.
+   - Seletor visual de **Waveform & Melhores Trechos** no Ateliê com resolução server-side de prévias de refrão (Spotify + iTunes/Deezer) e player nativo sincronizado ao toque em *"Toque para abrir seu presente"*, garantindo início automático da música no iOS, Android e Desktop (com fallback Spotify Embed).
 
 ---
 

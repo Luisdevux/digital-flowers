@@ -113,7 +113,26 @@ export interface DynamicCatalog {
   readonly assets: readonly CatalogAsset[];
 }
 
+export interface AuthProvidersInfo {
+  readonly googleEnabled: boolean;
+  readonly googleIdTokenEnabled: boolean;
+  readonly registrationEnabled: boolean;
+}
+
 export const apiClient = {
+  async authProviders(): Promise<AuthProvidersInfo> {
+    return request<AuthProvidersInfo>('/api/v1/auth/providers');
+  },
+
+  async register(email: string, displayName: string, password: string): Promise<UserPublicDto> {
+    const res = await request<{ user: UserPublicDto; csrfToken: string }>('/api/v1/auth/register', {
+      method: 'POST',
+      body: { email, displayName, password },
+    });
+    setCsrfToken(res.csrfToken);
+    return res.user;
+  },
+
   async login(email: string, password: string): Promise<UserPublicDto> {
     const res = await request<{ user: UserPublicDto; csrfToken: string }>('/api/v1/auth/login', {
       method: 'POST',
@@ -209,5 +228,12 @@ export const apiClient = {
     const params = new URLSearchParams({ q: query, limit: '8' });
     const res = await request<{ items: GiftMusic[] }>(`/api/v1/spotify/search?${params.toString()}`);
     return res.items;
+  },
+
+  async getSpotifyTrack(trackId: string): Promise<GiftMusic> {
+    const res = await request<{ track: GiftMusic }>(
+      `/api/v1/spotify/track/${encodeURIComponent(trackId)}`,
+    );
+    return res.track;
   },
 };

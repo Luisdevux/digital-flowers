@@ -36,6 +36,7 @@ sudo k3s kubectl apply -f deploy/digital-flowers-ingress.yaml
 ```
 
 > **MongoDB Atlas:** libere o IP **`137.131.135.233`** em **Atlas → Network Access** para permitir a conexão da VM.
+> **Google OAuth 2.0:** adicione `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` em `digital-flowers-secrets` e cadastre a URI de redirecionamento autorizada `https://flores.luisfelipe.dpdns.org/api/v1/auth/google/callback` no Google Cloud Console. No primeiro login com Google, a conta de criador é criada automaticamente.
 > Ajuste o host `flores.luisfelipe.dpdns.org` em `deploy/digital-flowers-ingress.yaml` e `digital-flowers-configmap.yaml` caso queira usar outro subdomínio.
 
 ---

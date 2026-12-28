@@ -195,6 +195,24 @@ export function SpotifyEmbed({
             }
             ctrlRef.current = controller;
 
+            const tryTriggerPendingPlay = (): void => {
+              if (!pendingPlayRef.current) return;
+              pendingPlayRef.current = false;
+              const targetStart = latestStartRef.current;
+              if (targetStart > 0) {
+                controller.seek(targetStart);
+              }
+              controller.play();
+            };
+
+            controller.addListener?.('ready', () => {
+              if (pendingPlayRef.current) {
+                tryTriggerPendingPlay();
+              } else if (latestStartRef.current > 0) {
+                controller.seek(latestStartRef.current);
+              }
+            });
+
             controller.addListener?.('playback_started', () => {
               const targetStart = latestStartRef.current;
               if (targetStart > 0 && !pendingSeekAppliedRef.current) {
@@ -204,12 +222,7 @@ export function SpotifyEmbed({
             });
 
             if (pendingPlayRef.current) {
-              pendingPlayRef.current = false;
-              const targetStart = latestStartRef.current;
-              if (targetStart > 0) {
-                controller.seek(targetStart);
-              }
-              controller.play();
+              tryTriggerPendingPlay();
             } else if (safeStart > 0) {
               controller.seek(safeStart);
             }

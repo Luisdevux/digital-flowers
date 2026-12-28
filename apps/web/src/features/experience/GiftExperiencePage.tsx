@@ -2,19 +2,26 @@ import type {
   PublicGiftLockedDto,
   PublicGiftUnlockedDto,
 } from '@digital-flowers/domain';
-import type { GiftSceneRenderer, TimelineSnapshot } from '@digital-flowers/engine';
+import {
+  resolveEffectiveSceneConfig,
+  type GiftSceneRenderer,
+  type TimelineSnapshot,
+} from '@digital-flowers/engine';
 import { Eye, EyeOff, Flower2, Heart, Lock, Music, RotateCcw } from 'lucide-react';
 import { type SubmitEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
+import {
+  RomanticAudioPlayer,
+  type RomanticAudioPlayerHandle,
+} from '../../components/RomanticAudioPlayer';
 import { SceneCanvas } from '../../components/SceneCanvas';
-import { SpotifyEmbed, type SpotifyEmbedHandle } from '../../components/SpotifyEmbed';
 import { apiClient, ApiClientError, type DynamicCatalog } from '../../core/api-client';
 import { resolveGiftSceneInput } from '../../core/scene-resolver';
 
 export function GiftExperiencePage() {
   const { shareToken } = useParams<{ shareToken: string }>();
   const rendererRef = useRef<GiftSceneRenderer | null>(null);
-  const spotifyRef = useRef<SpotifyEmbedHandle | null>(null);
+  const audioPlayerRef = useRef<RomanticAudioPlayerHandle | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -56,7 +63,9 @@ export function GiftExperiencePage() {
       .catch((err: unknown) => {
         if (cancelled) return;
         if (err instanceof ApiClientError) {
-          setError(err.status === 404 ? 'Este presente não foi encontrado ou expirou.' : err.message);
+          setError(
+            err.status === 404 ? 'Este presente não foi encontrado ou expirou.' : err.message,
+          );
         } else {
           setError('Não foi possível carregar este presente agora.');
         }
@@ -102,25 +111,30 @@ export function GiftExperiencePage() {
     }
   }, [unlockedGift, catalog]);
 
+  const effectiveScene = useMemo(() => {
+    if (sceneInput === null) return null;
+    return resolveEffectiveSceneConfig(sceneInput.sceneTemplate, sceneInput.visual);
+  }, [sceneInput]);
+
   const handleSnapshot = useCallback((next: TimelineSnapshot) => {
     setSnapshot(next);
   }, []);
 
   const handleOpenGift = (): void => {
     setHasOpenedGift(true);
-    // Start Spotify playback synchronously inside the user click gesture for browser autoplay compliance
-    spotifyRef.current?.playFromStart();
+    // Synchronously triggered inside the user click gesture for 100% browser autoplay compliance!
+    audioPlayerRef.current?.playFromStart();
     rendererRef.current?.triggerSealOpen();
     rendererRef.current?.play();
   };
 
   const handleReplay = (): void => {
     rendererRef.current?.reset();
-    if (hasOpenedGift || !sceneInput?.sceneTemplate.stages.includes('sealed')) {
+    if (hasOpenedGift || !effectiveScene?.stages.includes('sealed')) {
       rendererRef.current?.triggerSealOpen();
     }
     rendererRef.current?.play();
-    spotifyRef.current?.playFromStart();
+    audioPlayerRef.current?.playFromStart();
   };
 
   if (loading) {
@@ -208,11 +222,11 @@ export function GiftExperiencePage() {
     );
   }
 
-  if (sceneInput === null || unlockedGift === null) {
+  if (sceneInput === null || unlockedGift === null || effectiveScene === null) {
     return null;
   }
 
-  const templateHasSeal = sceneInput.sceneTemplate.stages.includes('sealed');
+  const templateHasSeal = effectiveScene.stages.includes('sealed');
   const needsSealTap =
     templateHasSeal &&
     !hasOpenedGift &&
@@ -278,7 +292,7 @@ export function GiftExperiencePage() {
         </div>
       </div>
 
-      {/* Pre-mounted so Spotify IFrame API is ready BEFORE tap; becomes a dedicated non-overlapping dock after opening */}
+      {/* Pre-mounted so audio element / Spotify API is ready BEFORE tap; transitions into non-overlapping dock */}
       {unlockedGift.music !== null && (
         <div
           className={
@@ -287,12 +301,10 @@ export function GiftExperiencePage() {
               : 'pointer-events-none fixed right-0 bottom-0 left-0 -z-10 w-full px-3 opacity-0'
           }
         >
-          <div className="mx-auto w-full max-w-[440px]">
-            <SpotifyEmbed
-              trackId={unlockedGift.music.trackId}
-              startAtSeconds={unlockedGift.music.startAtSeconds ?? 0}
-              compact={true}
-              controllerRef={spotifyRef}
+          <div className="mx-auto w-full max-w-[460px]">
+            <RomanticAudioPlayer
+              music={unlockedGift.music}
+              controllerRef={audioPlayerRef}
             />
           </div>
         </div>
