@@ -1,6 +1,6 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { AppEnv } from '../config/env.js';
-import { spotifySearchQuerySchema } from '../schemas/spotify.schema.js';
+import { spotifySearchQuerySchema, spotifyTrackParamsSchema } from '../schemas/spotify.schema.js';
 import type { SpotifyService } from '../services/spotify.service.js';
 
 export class SpotifyController {
@@ -22,6 +22,14 @@ export class SpotifyController {
     await reply.code(200).send({
       items,
       configured: true,
+    });
+  };
+
+  getTrack = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    const params = spotifyTrackParamsSchema.parse(request.params);
+    const track = await this.spotifyService.getTrackById(params.trackId);
+    await reply.code(200).send({
+      track,
     });
   };
 }

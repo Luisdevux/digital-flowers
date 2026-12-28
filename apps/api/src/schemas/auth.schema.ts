@@ -1,4 +1,5 @@
 export {
+  GoogleLoginInputSchema,
   LoginInputSchema,
   RegisterInputSchema,
   UnlockGiftInputSchema,

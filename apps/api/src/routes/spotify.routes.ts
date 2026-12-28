@@ -21,4 +21,9 @@ export function registerSpotifyRoutes(
     { preHandler: [requireAuth], config: searchRateLimit },
     controller.search,
   );
+  app.get(
+    '/api/v1/spotify/track/:trackId',
+    { preHandler: [requireAuth], config: searchRateLimit },
+    controller.getTrack,
+  );
 }

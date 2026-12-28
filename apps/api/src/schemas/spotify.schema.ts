@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { safeShortTextSchema } from '@digital-flowers/domain';
+import { safeShortTextSchema, spotifyTrackIdSchema } from '@digital-flowers/domain';
 
 export const spotifySearchQuerySchema = z
   .object({
@@ -8,4 +8,11 @@ export const spotifySearchQuerySchema = z
   })
   .strict();
 
+export const spotifyTrackParamsSchema = z
+  .object({
+    trackId: spotifyTrackIdSchema,
+  })
+  .strict();
+
 export type SpotifySearchQuery = z.infer<typeof spotifySearchQuerySchema>;
+export type SpotifyTrackParams = z.infer<typeof spotifyTrackParamsSchema>;

@@ -1,6 +1,7 @@
 import type { Collection, Db, ObjectId } from 'mongodb';
 import { MongoClient } from 'mongodb';
 import type {
+  AuthProvider,
   CatalogAsset,
   FlowerSpecies,
   GiftBouquet,
@@ -15,8 +16,12 @@ export interface UserDocument {
   _id?: ObjectId;
   email: string;
   displayName: string;
-  passwordHash: string;
+  passwordHash: string | null;
   role: UserRole;
+  authProvider?: AuthProvider;
+  googleId?: string;
+  avatarUrl?: string;
+  emailVerified?: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -159,6 +164,10 @@ export class MongoDatabase {
   async ensureIndexes(): Promise<void> {
     await Promise.all([
       this.users.createIndex({ email: 1 }, { unique: true, name: 'uq_users_email' }),
+      this.users.createIndex(
+        { googleId: 1 },
+        { unique: true, sparse: true, name: 'uq_users_google_id' },
+      ),
       this.sessions.createIndex({ tokenHash: 1 }, { unique: true, name: 'uq_sessions_token_hash' }),
       this.sessions.createIndex(
         { expiresAt: 1 },

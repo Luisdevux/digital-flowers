@@ -83,6 +83,8 @@ const EnvSchema = z
     PUBLIC_APP_URL: z.url().trim(),
     SPOTIFY_CLIENT_ID: z.string().trim().optional(),
     SPOTIFY_CLIENT_SECRET: z.string().trim().optional(),
+    GOOGLE_CLIENT_ID: z.string().trim().optional(),
+    GOOGLE_CLIENT_SECRET: z.string().trim().optional(),
   })
   .strict();
 
@@ -110,6 +112,8 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
     PUBLIC_APP_URL: source['PUBLIC_APP_URL'],
     SPOTIFY_CLIENT_ID: source['SPOTIFY_CLIENT_ID'],
     SPOTIFY_CLIENT_SECRET: source['SPOTIFY_CLIENT_SECRET'],
+    GOOGLE_CLIENT_ID: source['GOOGLE_CLIENT_ID'],
+    GOOGLE_CLIENT_SECRET: source['GOOGLE_CLIENT_SECRET'],
   };
 
   const parsed = EnvSchema.safeParse(picked);

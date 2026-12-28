@@ -34,7 +34,7 @@ describe('Dynamic catalog management', () => {
 
     expect(afterFlowers).toBe(beforeFlowers);
     expect(afterAssets).toBe(beforeAssets);
-    expect(afterFlowers).toBe(13);
+    expect(afterFlowers).toBe(16);
   });
 
   it('allows creating a new parametric flower dynamically via API', async () => {
@@ -46,28 +46,29 @@ describe('Dynamic catalog management', () => {
         'x-csrf-token': csrfToken,
       },
       payload: {
-        slug: 'blue-hydrangea',
-        displayName: 'Hortênsia Azul',
-        botanicalName: 'Hydrangea macrophylla',
-        meaning: 'Gratidão, ternura e calma profunda.',
+        slug: 'camellia-japonica',
+        displayName: 'Camélia Imperial',
+        botanicalName: 'Camellia japonica',
+        meaning: 'Admiração serena, perfeição e carinho constante.',
         geometrySpec: {
-          petalLayers: 4,
-          petalsPerLayer: 4,
-          radialHarmonic: 4,
-          cupCurvature: 0.45,
-          spiralTwist: 0.2,
-          bloomSpread: 1.3,
-          centerStyle: 'button',
+          botanicalForm: 'rosette',
+          petalLayers: 6,
+          petalsPerLayer: 8,
+          radialHarmonic: 6,
+          cupCurvature: 1.05,
+          spiralTwist: 0.4,
+          bloomSpread: 1.15,
+          centerStyle: 'spiral',
           centerRadiusRatio: 0.14,
           stemCurvature: 0.1,
           stemHeight: 1.5,
           leafPairs: 2,
-          leafShape: 'serrated',
+          leafShape: 'oval',
           hasThorns: false,
-          headCount: 12,
+          headCount: 1,
         },
-        defaultPaletteSlugs: ['lavender-dusk', 'moonlight-white'],
-        tags: ['cluster', 'romantic'],
+        defaultPaletteSlugs: ['blush-pink', 'moonlight-white'],
+        tags: ['romantic', 'bouquet'],
         active: true,
       },
     });
@@ -76,7 +77,7 @@ describe('Dynamic catalog management', () => {
     const listRes = await ctx.app.inject({ method: 'GET', url: '/api/v1/catalog/flowers' });
     expect(listRes.statusCode).toBe(200);
     const items = listRes.json<{ items: Array<{ slug: string }> }>().items;
-    expect(items.some((item) => item.slug === 'blue-hydrangea')).toBe(true);
+    expect(items.some((item) => item.slug === 'camellia-japonica')).toBe(true);
   });
 
   it('filters assets by kind dynamically', async () => {
@@ -86,7 +87,7 @@ describe('Dynamic catalog management', () => {
     });
     expect(res.statusCode).toBe(200);
     const items = res.json<{ items: Array<{ kind: string }> }>().items;
-    expect(items.length).toBe(6);
+    expect(items.length).toBe(9);
     expect(items.every((item) => item.kind === 'palette')).toBe(true);
   });
 });

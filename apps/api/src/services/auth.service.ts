@@ -6,6 +6,7 @@ import type { SessionRepository } from '../repositories/session.repository.js';
 import type { UserRepository } from '../repositories/user.repository.js';
 import type { CryptoService } from './crypto.service.js';
 import { ConflictError, ForbiddenError, UnauthorizedError } from './errors.js';
+import type { GoogleVerifiedProfile } from './google-oauth.service.js';
 
 export interface AuthSessionResult {
   user: UserPublicDto;
@@ -29,6 +30,8 @@ function toUserPublicDto(doc: UserDocument): UserPublicDto {
     email: doc.email,
     displayName: doc.displayName,
     role: doc.role,
+    ...(doc.authProvider !== undefined ? { authProvider: doc.authProvider } : {}),
+    ...(doc.avatarUrl !== undefined ? { avatarUrl: doc.avatarUrl } : {}),
     createdAt: doc.createdAt.toISOString(),
   };
 }
@@ -71,6 +74,8 @@ export class AuthService {
       displayName: input.displayName,
       passwordHash,
       role: 'creator',
+      authProvider: 'local',
+      emailVerified: false,
     });
 
     const session = await this.createSessionForUser(created);
@@ -80,7 +85,20 @@ export class AuthService {
 
   async login(input: LoginInput, ip?: string): Promise<AuthSessionResult> {
     const user = await this.userRepository.findByEmail(input.email);
-    const hashToCheck = user !== null ? user.passwordHash : await this.getDummyPasswordHash();
+
+    // Block password login cleanly for Google-only accounts (pattern from tcc-despesas-api)
+    if (user !== null && user.passwordHash === null) {
+      await this.cryptoService.verifySecret(await this.getDummyPasswordHash(), input.password);
+      await this.recordAudit('auth.login', 'failure', user._id?.toHexString(), ip);
+      throw new UnauthorizedError(
+        'Esta conta utiliza login com Google. Use o botão "Continuar com Google".',
+      );
+    }
+
+    const hashToCheck =
+      user !== null && user.passwordHash !== null
+        ? user.passwordHash
+        : await this.getDummyPasswordHash();
     const passwordMatches = await this.cryptoService.verifySecret(hashToCheck, input.password);
 
     if (user === null || !passwordMatches) {
@@ -90,6 +108,42 @@ export class AuthService {
 
     const session = await this.createSessionForUser(user);
     await this.recordAudit('auth.login', 'success', user._id?.toHexString(), ip);
+    return session;
+  }
+
+  /**
+   * Google OAuth sign-in following tcc-despesas-api pattern, with automatic
+   * creator account creation on first Google sign-in and linking by verified email.
+   */
+  async loginWithGoogle(profile: GoogleVerifiedProfile, ip?: string): Promise<AuthSessionResult> {
+    let user = await this.userRepository.findByGoogleId(profile.googleId);
+
+    if (user === null) {
+      const byEmail = await this.userRepository.findByEmail(profile.email);
+      if (byEmail !== null && byEmail._id !== undefined) {
+        const linked = await this.userRepository.linkGoogleAccount(byEmail._id, {
+          googleId: profile.googleId,
+          ...(profile.avatarUrl !== undefined ? { avatarUrl: profile.avatarUrl } : {}),
+        });
+        user = linked ?? byEmail;
+        await this.recordAudit('auth.google.link', 'success', user._id?.toHexString(), ip);
+      } else {
+        user = await this.userRepository.create({
+          email: profile.email,
+          displayName: profile.displayName,
+          passwordHash: null,
+          role: 'creator',
+          authProvider: 'google',
+          googleId: profile.googleId,
+          ...(profile.avatarUrl !== undefined ? { avatarUrl: profile.avatarUrl } : {}),
+          emailVerified: true,
+        });
+        await this.recordAudit('auth.google.signup', 'success', user._id?.toHexString(), ip);
+      }
+    }
+
+    const session = await this.createSessionForUser(user);
+    await this.recordAudit('auth.google.login', 'success', user._id?.toHexString(), ip);
     return session;
   }
 

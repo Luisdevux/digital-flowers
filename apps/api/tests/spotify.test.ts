@@ -60,6 +60,39 @@ describe('Spotify proxy integration', () => {
           );
         }
 
+        if (url.startsWith('https://itunes.apple.com/search')) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                results: [
+                  {
+                    trackName: 'Never Gonna Give You Up',
+                    artistName: 'Rick Astley',
+                    previewUrl: 'https://audio-ssl.itunes.apple.com/itunes-assets/preview-rick.m4a',
+                    trackTimeMillis: 213000,
+                  },
+                ],
+              }),
+              { status: 200, headers: { 'content-type': 'application/json' } },
+            ),
+          );
+        }
+
+        if (url.startsWith('https://api.spotify.com/v1/tracks/')) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                id: '4uLU6hMCjMI75M1A2tKUQC',
+                name: 'Never Gonna Give You Up',
+                duration_ms: 213000,
+                artists: [{ name: 'Rick Astley' }],
+                album: { images: [{ url: 'https://i.scdn.co/image/validcover' }] },
+              }),
+              { status: 200, headers: { 'content-type': 'application/json' } },
+            ),
+          );
+        }
+
         return Promise.resolve(
           new Response(
             JSON.stringify({
@@ -68,6 +101,7 @@ describe('Spotify proxy integration', () => {
                   {
                     id: '4uLU6hMCjMI75M1A2tKUQC',
                     name: 'Never Gonna Give You Up',
+                    duration_ms: 213000,
                     artists: [{ name: 'Rick Astley' }],
                     album: { images: [{ url: 'https://i.scdn.co/image/validcover' }] },
                   },
@@ -120,15 +154,42 @@ describe('Spotify proxy integration', () => {
       expect(res1.statusCode).toBe(200);
       expect(res2.statusCode).toBe(200);
 
-      const items = res1.json<{ items: Array<{ trackId: string; title: string }> }>().items;
+      const items = res1.json<{
+        items: Array<{ trackId: string; title: string; previewUrl?: string; durationSeconds?: number }>;
+      }>().items;
       expect(items).toHaveLength(1);
       expect(items[0]?.trackId).toBe('4uLU6hMCjMI75M1A2tKUQC');
+      expect(items[0]?.previewUrl).toBe(
+        'https://audio-ssl.itunes.apple.com/itunes-assets/preview-rick.m4a',
+      );
+      expect(items[0]?.durationSeconds).toBe(213);
 
       const tokenCalls = mockFetch.mock.calls.filter(([u]) => {
         const str = typeof u === 'string' ? u : u instanceof URL ? u.toString() : u.url;
         return str.startsWith('https://accounts.spotify.com/api/token');
       });
       expect(tokenCalls).toHaveLength(1);
+    });
+
+    it('resolves single Spotify track metadata and preview via /track/:trackId and sets CSP media-src', async () => {
+      const res = await ctx.app.inject({
+        method: 'GET',
+        url: '/api/v1/spotify/track/4uLU6hMCjMI75M1A2tKUQC',
+        headers: { cookie: cookieHeader },
+      });
+      expect(res.statusCode).toBe(200);
+      const { track } = res.json<{
+        track: { trackId: string; title: string; previewUrl?: string; durationSeconds?: number };
+      }>();
+      expect(track.trackId).toBe('4uLU6hMCjMI75M1A2tKUQC');
+      expect(track.previewUrl).toBe(
+        'https://audio-ssl.itunes.apple.com/itunes-assets/preview-rick.m4a',
+      );
+      expect(track.durationSeconds).toBe(213);
+
+      const csp = String(res.headers['content-security-policy'] ?? '');
+      expect(csp).toContain('media-src');
+      expect(csp).toContain('https://audio-ssl.itunes.apple.com');
     });
 
     it('rejects NoSQLi operator keys in search query', async () => {

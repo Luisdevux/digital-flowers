@@ -33,12 +33,18 @@ import { AuthService } from './services/auth.service.js';
 import { CatalogService } from './services/catalog.service.js';
 import { CryptoService } from './services/crypto.service.js';
 import { GiftService } from './services/gift.service.js';
+import {
+  GoogleOAuthService,
+  type GoogleIdTokenVerifier,
+} from './services/google-oauth.service.js';
 import { SpotifyService } from './services/spotify.service.js';
 
 export interface BuildAppDependencies {
   env: AppEnv;
   db: MongoDatabase;
   spotifyFetch?: typeof fetch;
+  googleFetch?: typeof fetch;
+  googleIdTokenVerifier?: GoogleIdTokenVerifier;
   webDistDir?: string;
 }
 
@@ -46,6 +52,8 @@ export async function buildApp({
   env,
   db,
   spotifyFetch,
+  googleFetch,
+  googleIdTokenVerifier,
   webDistDir,
 }: BuildAppDependencies): Promise<FastifyInstance> {
   const app = Fastify({
@@ -76,6 +84,13 @@ export async function buildApp({
         styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
         fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
         imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+        mediaSrc: [
+          "'self'",
+          'https://audio-ssl.itunes.apple.com',
+          'https://*.mzstatic.com',
+          'https://p.scdn.co',
+          'https://*.dzcdn.net',
+        ],
         connectSrc: ["'self'", ...env.CORS_ALLOWED_ORIGINS],
         upgradeInsecureRequests: env.NODE_ENV === 'production' ? [] : null,
       },
@@ -145,6 +160,12 @@ export async function buildApp({
     cryptoService,
   );
   const spotifyService = new SpotifyService(env, spotifyFetch);
+  const googleOAuthService = new GoogleOAuthService(
+    env,
+    cryptoService,
+    googleFetch,
+    googleIdTokenVerifier,
+  );
 
   // Middlewares
   const requireAuth = createAuthMiddleware(env, authService);
@@ -152,10 +173,15 @@ export async function buildApp({
 
   // Controllers
   const healthController = new HealthController(db);
-  const authController = new AuthController(env, authService);
+  const authController = new AuthController(
+    env,
+    authService,
+    googleOAuthService,
+    cryptoService,
+  );
   const catalogController = new CatalogController(catalogService);
   const giftController = new GiftController(giftService);
-  const publicGiftController = new PublicGiftController(giftService);
+  const publicGiftController = new PublicGiftController(giftService, spotifyService);
   const spotifyController = new SpotifyController(env, spotifyService);
 
   // Routes

@@ -8,6 +8,7 @@ import { MongoDatabase } from '../src/database/mongo.js';
 import { UserRepository } from '../src/repositories/user.repository.js';
 import { seedCatalog } from '../src/scripts/seed-catalog.js';
 import { CryptoService } from '../src/services/crypto.service.js';
+import type { GoogleIdTokenVerifier } from '../src/services/google-oauth.service.js';
 
 export interface TestContext {
   mongod: MongoMemoryServer;
@@ -49,6 +50,8 @@ export async function buildTestContext(
     seed?: boolean;
     envOverrides?: Record<string, string>;
     spotifyFetch?: typeof fetch;
+    googleFetch?: typeof fetch;
+    googleIdTokenVerifier?: GoogleIdTokenVerifier;
   } = {},
 ): Promise<TestContext> {
   const mongod = await MongoMemoryServer.create();
@@ -65,6 +68,10 @@ export async function buildTestContext(
     env,
     db,
     ...(options.spotifyFetch !== undefined ? { spotifyFetch: options.spotifyFetch } : {}),
+    ...(options.googleFetch !== undefined ? { googleFetch: options.googleFetch } : {}),
+    ...(options.googleIdTokenVerifier !== undefined
+      ? { googleIdTokenVerifier: options.googleIdTokenVerifier }
+      : {}),
   });
 
   return {

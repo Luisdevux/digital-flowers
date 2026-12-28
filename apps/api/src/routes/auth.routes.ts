@@ -16,8 +16,12 @@ export function registerAuthRoutes(
     },
   };
 
+  app.get('/api/v1/auth/providers', controller.providers);
   app.post('/api/v1/auth/register', { config: authRateLimit }, controller.register);
   app.post('/api/v1/auth/login', { config: authRateLimit }, controller.login);
+  app.post('/api/v1/auth/google', { config: authRateLimit }, controller.googleLogin);
+  app.get('/api/v1/auth/google', { config: authRateLimit }, controller.googleRedirect);
+  app.get('/api/v1/auth/google/callback', { config: authRateLimit }, controller.googleCallback);
   app.post(
     '/api/v1/auth/logout',
     { preHandler: [requireAuth, requireCsrf] },
