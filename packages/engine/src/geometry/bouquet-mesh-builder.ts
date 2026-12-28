@@ -277,6 +277,32 @@ export function buildBouquetMesh(options: BuildBouquetMeshOptions): BuiltBouquet
       return aFiller - bFiller;
     });
 
+    interface BouquetPlacement {
+      readonly spec: ResolvedFlowerSpec;
+      readonly form: ReturnType<typeof resolveBotanicalForm>;
+      readonly isSpider: boolean;
+      readonly radial: number;
+      offsetX: number;
+      offsetY: number;
+      offsetZ: number;
+      rotX: number;
+      rotZ: number;
+      readonly headScale: number;
+      readonly stemBow: number;
+    }
+
+    const spiderIndices: number[] = [];
+    for (let i = 0; i < totalStems; i += 1) {
+      const sp = ordered[i];
+      if (!sp) continue;
+      const fm = resolveBotanicalForm(sp.species.geometrySpec);
+      if (fm === 'spider-lily' || fm === 'spider-lily-open') {
+        spiderIndices.push(i);
+      }
+    }
+    const spiderCount = spiderIndices.length;
+    const placements: BouquetPlacement[] = [];
+
     for (let i = 0; i < totalStems; i += 1) {
       const spec = ordered[i];
       if (!spec) continue;
@@ -284,6 +310,105 @@ export function buildBouquetMesh(options: BuildBouquetMeshOptions): BuiltBouquet
       const angle = i * GOLDEN_ANGLE + 0.42;
       const norm = totalStems === 1 ? 0 : i / (totalStems - 1);
       const form = resolveBotanicalForm(spec.species.geometrySpec);
+      const isSpider = form === 'spider-lily' || form === 'spider-lily-open';
+
+      if (isSpider) {
+        const sIdx = spiderIndices.indexOf(i);
+        const sNorm = spiderCount <= 1 ? 0 : sIdx / (spiderCount - 1);
+
+        // Airy Ikebana multi-tier fan distribution so wide open-crown Spider Lilies NEVER clump or overlap!
+        let offsetX = 0;
+        let offsetY = 1.38;
+        let offsetZ = 0;
+
+        if (spiderCount === 1) {
+          offsetX = 0.04;
+          offsetY = 1.48;
+          offsetZ = 0.04;
+        } else if (spiderCount === 2) {
+          offsetX = sIdx === 0 ? -0.78 : 0.84;
+          offsetY = sIdx === 0 ? 1.82 : 1.24;
+          offsetZ = sIdx === 0 ? -0.18 : 0.18;
+        } else if (spiderCount === 3) {
+          // Graceful fountain Ikebana triangle: tall arched center-back hero + wide left-mid + sweeping right-front
+          const triX = [0.06, -1.04, 1.08];
+          const triY = [1.96, 1.32, 1.08];
+          const triZ = [-0.26, 0.06, 0.26];
+          offsetX = triX[sIdx] ?? 0;
+          offsetY = triY[sIdx] ?? 1.3;
+          offsetZ = triZ[sIdx] ?? 0;
+        } else if (spiderCount === 4) {
+          // Diamond fountain tiering: zero front-view stacking, 4 unmistakable curved emerald necks!
+          const qX = [-0.14, 0.96, -1.16, 0.34];
+          const qY = [2.06, 1.56, 1.28, 0.98];
+          const qZ = [-0.32, -0.06, 0.14, 0.38];
+          offsetX = qX[sIdx] ?? 0;
+          offsetY = qY[sIdx] ?? 1.3;
+          offsetZ = qZ[sIdx] ?? 0;
+        } else {
+          // 5+ spider lilies: airy multi-level arching fountain fan with strong horizontal + height separation!
+          if (sIdx === 0) {
+            offsetX = -0.08;
+            offsetY = 2.12;
+            offsetZ = -0.34;
+          } else {
+            const ringIdx = sIdx - 1;
+            const ringTotal = spiderCount - 1;
+            const ringFrac = ringTotal === 1 ? 0 : ringIdx / (ringTotal - 1) - 0.5; // -0.5 .. +0.5
+            const sideSign = ringIdx % 2 === 0 ? -1 : 1;
+            const tier = Math.floor(ringIdx / 2);
+            const fanAngle = ringFrac * Math.PI * 1.25 + (rng() - 0.5) * 0.12;
+            const horizSpan = Math.min(1.52, 1.05 + Math.min(4, ringTotal) * 0.11);
+
+            if (options.arrangement === 'cascade') {
+              offsetX = sideSign * (0.58 + (tier % 2) * 0.56 + rng() * 0.14);
+              offsetY = 1.82 - (ringIdx / Math.max(1, ringTotal)) * 0.84;
+              offsetZ = -0.18 + (ringIdx / Math.max(1, ringTotal)) * 0.54;
+            } else {
+              offsetX = Math.sin(fanAngle) * horizSpan * (0.9 + (tier % 2) * 0.16);
+              offsetY =
+                1.74 -
+                Math.abs(ringFrac) * 0.72 +
+                (ringIdx % 2 === 0 ? 0.18 : -0.18) -
+                tier * 0.08;
+              offsetZ =
+                Math.cos(fanAngle) * 0.52 * (ringIdx % 2 === 0 ? -0.75 : 0.85) +
+                (rng() - 0.5) * 0.14;
+            }
+          }
+        }
+
+        const spiderScaleBase =
+          spiderCount === 1
+            ? 0.92
+            : spiderCount === 2
+              ? 0.74
+              : spiderCount === 3
+                ? 0.64 - sNorm * 0.04
+                : spiderCount <= 5
+                  ? 0.54 - sNorm * 0.04
+                  : 0.46 - sNorm * 0.03;
+
+        const headScale = spec.scale * Math.max(0.4, spiderScaleBase);
+        const rotZ = -offsetX * 0.28;
+        const rotX = Math.max(-0.2, Math.min(0.24, offsetZ * 0.22 + 0.06));
+        const stemBow = (offsetX >= 0 ? 1 : -1) * (0.28 + Math.abs(offsetX) * 0.22);
+
+        placements.push({
+          spec,
+          form,
+          isSpider: true,
+          radial: clamp01(sNorm),
+          offsetX,
+          offsetY,
+          offsetZ,
+          rotX,
+          rotZ,
+          headScale,
+          stemBow,
+        });
+        continue;
+      }
 
       const domeRadius = Math.min(0.95, 0.68 + Math.min(12, totalStems) * 0.022);
       let offsetX = 0;
@@ -314,14 +439,6 @@ export function buildBouquetMesh(options: BuildBouquetMeshOptions): BuiltBouquet
         rotZ = -Math.cos(angle) * polar * 0.44;
       }
 
-      const isSpider = form === 'spider-lily' || form === 'spider-lily-open';
-      if (isSpider) {
-        // Lift dramatic Spider Lily umbels cleanly above the pleated wrap collar & keep upright so filaments never poke through the wrap!
-        offsetY += 0.24;
-        rotX *= 0.35;
-        rotZ *= 0.55;
-      }
-
       const baseScale =
         totalStems === 1
           ? 1.12
@@ -331,8 +448,69 @@ export function buildBouquetMesh(options: BuildBouquetMeshOptions): BuiltBouquet
               ? 0.72 - radial * 0.1
               : 0.62 - radial * 0.1;
 
-      const fillerBoost = form === 'babys-breath' ? 1.18 : isSpider ? 1.04 : 1.0;
+      const fillerBoost = form === 'babys-breath' ? 1.18 : 1.0;
       const headScale = spec.scale * Math.max(0.46, baseScale * fillerBoost);
+
+      placements.push({
+        spec,
+        form,
+        isSpider: false,
+        radial,
+        offsetX,
+        offsetY,
+        offsetZ,
+        rotX,
+        rotZ,
+        headScale,
+        stemBow: 0,
+      });
+    }
+
+    // Deterministic 3D clearance relaxation for Spider Lilies so wide crowns NEVER clip into each other!
+    const spiderSlots = placements.filter((p) => p.isSpider);
+    if (spiderSlots.length >= 2) {
+      for (let iter = 0; iter < 12; iter += 1) {
+        for (let a = 0; a < spiderSlots.length; a += 1) {
+          const pa = spiderSlots[a];
+          if (!pa) continue;
+          for (let b = a + 1; b < spiderSlots.length; b += 1) {
+            const pb = spiderSlots[b];
+            if (!pb) continue;
+            const dx = pb.offsetX - pa.offsetX;
+            const dy = pb.offsetY - pa.offsetY;
+            const dz = pb.offsetZ - pa.offsetZ;
+            // Emphasize X/Y screen-plane separation so every open crown has crisp breathing room!
+            const dist = Math.hypot(dx, dy * 1.1, dz * 0.72);
+            const minClearance = (pa.headScale + pb.headScale) * 1.16;
+            if (dist < minClearance) {
+              const push = (minClearance - dist) * 0.54;
+              const inv = dist > 0.001 ? 1 / dist : 1;
+              const nx = dist > 0.001 ? dx * inv : a % 2 === 0 ? 1 : -1;
+              const ny = dist > 0.001 ? dy * inv : 0.45;
+              const nz = dist > 0.001 ? dz * inv : 0.25;
+              pa.offsetX -= nx * push;
+              pa.offsetY -= ny * push * 0.82;
+              pa.offsetZ -= nz * push * 0.6;
+              pb.offsetX += nx * push;
+              pb.offsetY += ny * push * 0.82;
+              pb.offsetZ += nz * push * 0.6;
+            }
+          }
+        }
+        for (const p of spiderSlots) {
+          p.offsetX = Math.max(-1.62, Math.min(1.62, p.offsetX));
+          p.offsetY = Math.max(0.96, Math.min(2.26, p.offsetY));
+          p.offsetZ = Math.max(-0.62, Math.min(0.62, p.offsetZ));
+          p.rotZ = -p.offsetX * 0.28;
+          p.rotX = Math.max(-0.2, Math.min(0.24, p.offsetZ * 0.22 + 0.06));
+        }
+      }
+    }
+
+    for (let i = 0; i < placements.length; i += 1) {
+      const p = placements[i];
+      if (!p) continue;
+      const { spec, isSpider, offsetX, offsetY, offsetZ, rotX, rotZ, headScale, stemBow } = p;
 
       const built = buildFlowerMesh({
         spec: spec.species.geometrySpec,
@@ -340,7 +518,7 @@ export function buildBouquetMesh(options: BuildBouquetMeshOptions): BuiltBouquet
         scale: headScale,
         seed: options.seed + i * 97 + 13,
         stemIncluded: false,
-        bloomOrder: clamp01(radial * 0.75),
+        bloomOrder: clamp01(p.radial * 0.75),
       });
 
       built.headGroup.position.set(0, 0, 0);
@@ -360,21 +538,76 @@ export function buildBouquetMesh(options: BuildBouquetMeshOptions): BuiltBouquet
         headTargetPos: new THREE.Vector3(0, 0, 0),
       });
 
-      // Converging emerald stem shifted relative to STEM_BASE_Y so it grows cleanly upward!
+      // Emerald stem shifted relative to STEM_BASE_Y so it grows cleanly upward!
       const stemRgb = hexToRgb(spec.palette.stem);
       const leafRgb = hexToRgb(spec.palette.leaf);
-      const bottomX = -offsetX * 0.25;
-      const bottomZ = -offsetZ * 0.22;
-      stemBuilder.addTaperedTube(
-        [
-          new THREE.Vector3(bottomX, 0, bottomZ),
-          new THREE.Vector3(offsetX * 0.22, WAIST_Y - STEM_BASE_Y, offsetZ * 0.22),
-          new THREE.Vector3(offsetX, offsetY - 0.14 - STEM_BASE_Y, offsetZ),
-        ],
-        [0.028, 0.03, 0.026],
-        6,
-        (t) => lerpRgb(stemRgb, leafRgb, t * 0.5),
-      );
+      const bottomX = -offsetX * (isSpider ? 0.14 : 0.25);
+      const bottomZ = -offsetZ * (isSpider ? 0.12 : 0.22);
+
+      if (isSpider) {
+        // Graceful S-curved arching emerald scape emerging dynamically from the pleated wrap into the pale spathe collar!
+        const neckOffset = 0.14 * headScale;
+        const endX = offsetX + Math.sin(rotZ) * neckOffset;
+        const endY = offsetY - Math.cos(rotZ) * Math.cos(rotX) * neckOffset - STEM_BASE_Y;
+        const endZ = offsetZ - Math.sin(rotX) * neckOffset;
+        const waistLocalY = WAIST_Y - STEM_BASE_Y;
+        const waistX = offsetX * 0.06;
+        const waistZ = offsetZ * 0.06;
+
+        // Smooth 10-point fountain cubic Bezier arch above the waist so long emerald necks curve visibly out of the wrap!
+        const pStart = new THREE.Vector3(waistX, waistLocalY, waistZ);
+        const pCtrl1 = new THREE.Vector3(
+          offsetX * 0.16 - stemBow * 0.24,
+          waistLocalY + (endY - waistLocalY) * 0.46,
+          offsetZ * 0.25,
+        );
+        const pCtrl2 = new THREE.Vector3(
+          offsetX * 0.72 + stemBow * 0.48,
+          waistLocalY + (endY - waistLocalY) * 0.84,
+          offsetZ * 0.84,
+        );
+        const pEnd = new THREE.Vector3(endX, endY, endZ);
+
+        const curvePts: THREE.Vector3[] = [new THREE.Vector3(bottomX, 0, bottomZ)];
+        const curveRadii: number[] = [0.028];
+        const segs = 10;
+        for (let k = 0; k <= segs; k += 1) {
+          const t = k / segs;
+          const omt = 1 - t;
+          const x =
+            omt * omt * omt * pStart.x +
+            3 * omt * omt * t * pCtrl1.x +
+            3 * omt * t * t * pCtrl2.x +
+            t * t * t * pEnd.x;
+          const y =
+            omt * omt * omt * pStart.y +
+            3 * omt * omt * t * pCtrl1.y +
+            3 * omt * t * t * pCtrl2.y +
+            t * t * t * pEnd.y;
+          const z =
+            omt * omt * omt * pStart.z +
+            3 * omt * omt * t * pCtrl1.z +
+            3 * omt * t * t * pCtrl2.z +
+            t * t * t * pEnd.z;
+          curvePts.push(new THREE.Vector3(x, y, z));
+          curveRadii.push(0.03 - t * 0.008);
+        }
+
+        stemBuilder.addTaperedTube(curvePts, curveRadii, 7, (t) =>
+          lerpRgb(stemRgb, leafRgb, clamp01(0.18 + t * 0.52)),
+        );
+      } else {
+        stemBuilder.addTaperedTube(
+          [
+            new THREE.Vector3(bottomX, 0, bottomZ),
+            new THREE.Vector3(offsetX * 0.22, WAIST_Y - STEM_BASE_Y, offsetZ * 0.22),
+            new THREE.Vector3(offsetX, offsetY - 0.14 - STEM_BASE_Y, offsetZ),
+          ],
+          [0.028, 0.03, 0.026],
+          6,
+          (t) => lerpRgb(stemRgb, leafRgb, t * 0.5),
+        );
+      }
     }
 
     // Lush emerald foliage collar framing the blooms 360° inside the wrap lip
@@ -432,24 +665,34 @@ export function buildBouquetMesh(options: BuildBouquetMeshOptions): BuiltBouquet
   for (let i = 0; i < totalStems; i += 1) {
     const spec = expanded[i];
     if (!spec) continue;
+    const form = resolveBotanicalForm(spec.species.geometrySpec);
+    const isSpider = form === 'spider-lily' || form === 'spider-lily-open';
     const frac = totalStems === 1 ? 0 : i / (totalStems - 1) - 0.5;
-    const maxSpan = Math.min(3.5, 1.45 + totalStems * 0.44);
+    const maxSpan = isSpider
+      ? Math.min(4.6, 2.0 + totalStems * 0.62)
+      : Math.min(3.5, 1.45 + totalStems * 0.44);
     const spreadX = totalStems === 1 ? 0 : frac * maxSpan;
     const archY =
       totalStems === 1
         ? 0
-        : (Math.cos(frac * Math.PI * 1.15) - 0.22) * 0.72 + (i % 2 === 0 ? 0.26 : -0.24);
-    const baseZ = totalStems === 1 ? 0 : Math.sin(i * GOLDEN_ANGLE) * 0.38;
+        : (Math.cos(frac * Math.PI * 1.15) - 0.22) * (isSpider ? 0.92 : 0.72) +
+          (i % 2 === 0 ? 0.28 : -0.24);
+    const baseZ = totalStems === 1 ? 0 : Math.sin(i * GOLDEN_ANGLE) * (isSpider ? 0.52 : 0.38);
     const heightScale =
       spec.scale *
-      (totalStems === 1 ? 1.15 : 0.66 + 0.18 * Math.cos(frac * Math.PI) + (rng() - 0.5) * 0.06);
-    const rotZ = totalStems === 1 ? 0 : -spreadX * 0.22;
+      (totalStems === 1
+        ? 1.15
+        : (isSpider ? 0.56 : 0.66) + 0.16 * Math.cos(frac * Math.PI) + (rng() - 0.5) * 0.06);
+    const rotZ = totalStems === 1 ? 0 : -spreadX * (isSpider ? 0.16 : 0.22);
 
     const gardenSpec =
       totalStems > 1
         ? {
             ...spec.species.geometrySpec,
-            stemHeight: Math.min(2.8, spec.species.geometrySpec.stemHeight * 1.28),
+            stemHeight: Math.min(2.85, spec.species.geometrySpec.stemHeight * 1.28),
+            stemCurvature: isSpider
+              ? (frac >= 0 ? 1 : -1) * (0.28 + Math.abs(frac) * 0.38)
+              : spec.species.geometrySpec.stemCurvature,
           }
         : spec.species.geometrySpec;
 
