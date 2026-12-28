@@ -31,6 +31,7 @@ export const FlowerBotanicalFormSchema = z.enum([
   'blossom-branch',
   'calla',
   'spider-lily',
+  'spider-lily-open',
   'babys-breath',
   'hydrangea',
   'lotus',

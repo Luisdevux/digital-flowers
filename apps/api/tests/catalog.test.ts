@@ -34,7 +34,7 @@ describe('Dynamic catalog management', () => {
 
     expect(afterFlowers).toBe(beforeFlowers);
     expect(afterAssets).toBe(beforeAssets);
-    expect(afterFlowers).toBe(16);
+    expect(afterFlowers).toBe(17);
   });
 
   it('allows creating a new parametric flower dynamically via API', async () => {

@@ -71,8 +71,8 @@ describe('3D lit botanical & scene mesh builders', () => {
   const seals = getAssetsByKind('seal');
   const templates = getAssetsByKind('scene_template');
 
-  it('builds valid 3D meshes for all 16 default flowers', () => {
-    expect(DEFAULT_FLOWERS).toHaveLength(16);
+  it('builds valid 3D meshes for all 17 default flowers', () => {
+    expect(DEFAULT_FLOWERS).toHaveLength(17);
     const defaultPalette = requireItem(palettes[0], 'palette[0]').config;
     for (const species of DEFAULT_FLOWERS) {
       const paletteSlug = species.defaultPaletteSlugs[0];

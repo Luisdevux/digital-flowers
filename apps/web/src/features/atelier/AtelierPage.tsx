@@ -161,7 +161,8 @@ const BOUQUET_PRESETS: readonly PresetDef[] = [
     ribbonSlug: 'velvet-burgundy',
     sceneTemplateSlug: 'spider-lily-moonlight',
     items: [
-      { flowerSlug: 'red-spider-lily', quantity: 3, paletteSlug: 'scarlet-ember' },
+      { flowerSlug: 'open-spider-lily', quantity: 2, paletteSlug: 'scarlet-ember' },
+      { flowerSlug: 'red-spider-lily', quantity: 2, paletteSlug: 'scarlet-ember' },
     ],
   },
   {
@@ -936,82 +937,144 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
                     </div>
                   </section>
 
-                  <section className="grid grid-cols-2 gap-3">
-                    <label className="text-xs text-[#d4bec5]">
-                      Arranjo
-                      <select
-                        value={draft.bouquet.arrangement}
+                  <section className="space-y-3">
+                    <label className="flex cursor-pointer items-center justify-between rounded-xl border border-[#2c2026] bg-[#140e12] px-3 py-2 text-xs text-[#e2cfd5]">
+                      <span>Embrulho e laço no buquê</span>
+                      <input
+                        type="checkbox"
+                        checked={
+                          (effectiveAnim?.wrapEnabled ?? true) &&
+                          draft.bouquet.arrangement !== 'single-stem'
+                        }
                         onChange={(e) => {
+                          const enabled = e.target.checked;
                           setDraft({
                             ...draft,
                             bouquet: {
                               ...draft.bouquet,
-                              arrangement: e.target.value as GiftArrangement,
+                              arrangement:
+                                enabled && draft.bouquet.arrangement === 'single-stem'
+                                  ? 'dome'
+                                  : draft.bouquet.arrangement,
+                            },
+                            visual: {
+                              ...draft.visual,
+                              animations: {
+                                ...(draft.visual.animations ?? {}),
+                                wrapEnabled: enabled,
+                              },
                             },
                           });
                         }}
-                        className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
-                      >
-                        <option value="spiral-classic">Espiral Clássico</option>
-                        <option value="dome">Domo Cheio</option>
-                        <option value="cascade">Cascata</option>
-                        <option value="single-stem">Flor Solitária</option>
-                      </select>
-                    </label>
-                    <label className="text-xs text-[#d4bec5]">
-                      Embrulho
-                      <select
-                        value={draft.bouquet.wrapSlug}
-                        onChange={(e) => {
-                          setDraft({
-                            ...draft,
-                            bouquet: { ...draft.bouquet, wrapSlug: e.target.value },
-                          });
-                        }}
-                        className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
-                      >
-                        {wraps.map((wrap) => (
-                          <option key={wrap.slug} value={wrap.slug}>
-                            {wrap.displayName}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="text-xs text-[#d4bec5]">
-                      Laço
-                      <select
-                        value={draft.bouquet.ribbonSlug}
-                        onChange={(e) => {
-                          setDraft({
-                            ...draft,
-                            bouquet: { ...draft.bouquet, ribbonSlug: e.target.value },
-                          });
-                        }}
-                        className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
-                      >
-                        {ribbons.map((ribbon) => (
-                          <option key={ribbon.slug} value={ribbon.slug}>
-                            {ribbon.displayName}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="text-xs text-[#d4bec5]">
-                      Texto da Tag
-                      <input
-                        type="text"
-                        maxLength={40}
-                        value={draft.bouquet.tagText ?? ''}
-                        onChange={(e) => {
-                          setDraft({
-                            ...draft,
-                            bouquet: { ...draft.bouquet, tagText: e.target.value },
-                          });
-                        }}
-                        placeholder="para você"
-                        className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
+                        className="accent-[#e8436d]"
                       />
                     </label>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <label className="text-xs text-[#d4bec5]">
+                        Arranjo
+                        <select
+                          value={draft.bouquet.arrangement}
+                          onChange={(e) => {
+                            setDraft({
+                              ...draft,
+                              bouquet: {
+                                ...draft.bouquet,
+                                arrangement: e.target.value as GiftArrangement,
+                              },
+                            });
+                          }}
+                          className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
+                        >
+                          <option value="spiral-classic">Espiral Clássico</option>
+                          <option value="dome">Domo Cheio</option>
+                          <option value="cascade">Cascata</option>
+                          <option value="single-stem">Flor Solitária</option>
+                        </select>
+                      </label>
+                      <label className="text-xs text-[#d4bec5]">
+                        Embrulho
+                        <select
+                          value={draft.bouquet.wrapSlug}
+                          onChange={(e) => {
+                            setDraft({
+                              ...draft,
+                              bouquet: {
+                                ...draft.bouquet,
+                                wrapSlug: e.target.value,
+                                arrangement:
+                                  draft.bouquet.arrangement === 'single-stem'
+                                    ? 'dome'
+                                    : draft.bouquet.arrangement,
+                              },
+                              visual: {
+                                ...draft.visual,
+                                animations: {
+                                  ...(draft.visual.animations ?? {}),
+                                  wrapEnabled: true,
+                                },
+                              },
+                            });
+                          }}
+                          className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
+                        >
+                          {wraps.map((wrap) => (
+                            <option key={wrap.slug} value={wrap.slug}>
+                              {wrap.displayName}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="text-xs text-[#d4bec5]">
+                        Laço
+                        <select
+                          value={draft.bouquet.ribbonSlug}
+                          onChange={(e) => {
+                            setDraft({
+                              ...draft,
+                              bouquet: {
+                                ...draft.bouquet,
+                                ribbonSlug: e.target.value,
+                                arrangement:
+                                  draft.bouquet.arrangement === 'single-stem'
+                                    ? 'dome'
+                                    : draft.bouquet.arrangement,
+                              },
+                              visual: {
+                                ...draft.visual,
+                                animations: {
+                                  ...(draft.visual.animations ?? {}),
+                                  wrapEnabled: true,
+                                },
+                              },
+                            });
+                          }}
+                          className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
+                        >
+                          {ribbons.map((ribbon) => (
+                            <option key={ribbon.slug} value={ribbon.slug}>
+                              {ribbon.displayName}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="text-xs text-[#d4bec5]">
+                        Texto da Tag
+                        <input
+                          type="text"
+                          maxLength={40}
+                          value={draft.bouquet.tagText ?? ''}
+                          onChange={(e) => {
+                            setDraft({
+                              ...draft,
+                              bouquet: { ...draft.bouquet, tagText: e.target.value },
+                            });
+                          }}
+                          placeholder="para você"
+                          className="mt-1 w-full rounded-xl border border-[#2c2026] bg-[#0a0709] px-3 py-2 text-xs text-[#f5ecee]"
+                        />
+                      </label>
+                    </div>
                   </section>
                 </>
               )}

@@ -352,6 +352,7 @@ export function CatalogLabPanel({
                 <option value="spike">Espiga Aromática (Lavanda)</option>
                 <option value="calla">Trombeta Escultural (Copo-de-Leite)</option>
                 <option value="spider-lily">Umbela com Estames Longos (Lírio-Aranha)</option>
+                <option value="spider-lily-open">Coroa Aberta c/ Estames Longos (Lírio-Aranha Aberto)</option>
                 <option value="babys-breath">Nuvem de Mini Estrelas (Mosquitinho)</option>
                 <option value="hydrangea">Globo de Floretes (Hortênsia)</option>
                 <option value="lotus">Pétalas em Camadas (Flor de Lótus)</option>

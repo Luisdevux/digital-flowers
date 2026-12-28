@@ -314,6 +314,14 @@ export function buildBouquetMesh(options: BuildBouquetMeshOptions): BuiltBouquet
         rotZ = -Math.cos(angle) * polar * 0.44;
       }
 
+      const isSpider = form === 'spider-lily' || form === 'spider-lily-open';
+      if (isSpider) {
+        // Lift dramatic Spider Lily umbels cleanly above the pleated wrap collar & keep upright so filaments never poke through the wrap!
+        offsetY += 0.24;
+        rotX *= 0.35;
+        rotZ *= 0.55;
+      }
+
       const baseScale =
         totalStems === 1
           ? 1.12
@@ -323,7 +331,7 @@ export function buildBouquetMesh(options: BuildBouquetMeshOptions): BuiltBouquet
               ? 0.72 - radial * 0.1
               : 0.62 - radial * 0.1;
 
-      const fillerBoost = form === 'babys-breath' ? 1.18 : 1.0;
+      const fillerBoost = form === 'babys-breath' ? 1.18 : isSpider ? 1.04 : 1.0;
       const headScale = spec.scale * Math.max(0.46, baseScale * fillerBoost);
 
       const built = buildFlowerMesh({

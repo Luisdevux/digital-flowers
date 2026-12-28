@@ -727,6 +727,182 @@ function buildHeadGeometry(
     return;
   }
 
+  // 3B. OPEN-CROWN RED SPIDER LILY (Lycoris radiata var. patens) — Airy open hollow center,
+  // papery blush-ivory spathe collar, 6 radiating olive-green pedicels, wide-flared wavy ribbon tepals
+  // and 36 sweeping upturned J-curved filaments tipped with slender horizontal T-shaped anthers!
+  if (form === 'spider-lily-open') {
+    const stemRgb = hexToRgb(palette.stem);
+    const leafRgb = hexToRgb(palette.leaf);
+    const spathePale: RgbColor = [0.8, 0.7, 0.68];
+    const spatheBase: RgbColor = [0.6, 0.52, 0.48];
+    // Deep saturated velvet ruby-crimson shading (zero coral/pastel washout!)
+    const deepCrimson = lerpRgb(shadowRgb, coreRgb, 0.72);
+    const richVelvet = lerpRgb(coreRgb, midRgb, 0.85);
+    const brightEdge = lerpRgb(midRgb, outerRgb, 0.72);
+    const antherCol = lerpRgb(midRgb, outerRgb, 0.92);
+    const throatPale = lerpRgb(leafRgb, [0.76, 0.72, 0.58], 0.48);
+
+    // 1. Delicate papery pale blush-cream spathe collar wrapping the stem neck
+    builder.addSurfaceGrid(6, 12, (u, v) => {
+      const a = v * Math.PI * 2;
+      const r = (0.044 + u * 0.014 + Math.sin(a * 3) * 0.004) * (0.92 + spread * 0.08);
+      const ly = -0.22 + u * 0.19;
+      const [wx, wy, wz] = transform(Math.cos(a) * r, ly, Math.sin(a) * r);
+      const col = lerpRgb(spatheBase, spathePale, 0.35 + u * 0.65);
+      return { x: wx, y: wy, z: wz, r: col[0], g: col[1], b: col[2] };
+    });
+
+    // 2. Refined radiating ring of 6 florets leaving an organic OPEN HOLLOW CENTER!
+    const floretCount = 6;
+    const ringRadius = 0.175 * spread;
+
+    for (let f = 0; f < floretCount; f += 1) {
+      const fAngle = (f / floretCount) * Math.PI * 2 + 0.24 + (rng() - 0.5) * 0.1;
+      const cosF = Math.cos(fAngle);
+      const sinF = Math.sin(fAngle);
+      const ox = cosF * ringRadius;
+      const oy = (0.04 + (f % 2) * 0.025) * spread;
+      const oz = sinF * ringRadius;
+
+      // Distinct olive-green radiating pedicel arching from stem neck out to the open ring
+      const pedPts: THREE.Vector3[] = [];
+      const pedRadii: number[] = [];
+      for (let k = 0; k <= 4; k += 1) {
+        const u = k / 4;
+        const px = cosF * ringRadius * u;
+        const py = -0.04 + u * (oy + 0.04) - Math.sin(u * Math.PI) * 0.02;
+        const pz = sinF * ringRadius * u;
+        const [wx, wy, wz] = transform(px, py, pz);
+        pedPts.push(new THREE.Vector3(wx, wy, wz));
+        pedRadii.push((0.026 - u * 0.005) * headScale);
+      }
+      builder.addTaperedTube(pedPts, pedRadii, 6, (t) => lerpRgb(stemRgb, leafRgb, 0.22 + t * 0.52));
+
+      // Local coordinate frame per floret on the open ring:
+      // +X = radially outward from center, +Y = upward, +Z = tangent along crown perimeter
+      const floretToWorld = (outR: number, upY: number, tanZ: number): [number, number, number] => {
+        const lx = ox + outR * cosF - tanZ * sinF;
+        const lz = oz + outR * sinF + tanZ * cosF;
+        const ly = oy + upY;
+        return transform(lx, ly, lz);
+      };
+
+      // 6 sculpted, gracefully recurved wavy crimson ribbon tepals per floret:
+      // - Lower tepals arch outward and gracefully DOWNWARD like crimson wings
+      // - Lateral & upper tepals curl softly outward & back with crinkled silk margins around the open center
+      const tepalSpecs: ReadonlyArray<{
+        readonly yaw: number;
+        readonly pitch: number;
+        readonly drop: number;
+        readonly curlBack: number;
+        readonly len: number;
+        readonly width: number;
+      }> = [
+        { yaw: -0.42, pitch: -0.18, drop: 0.44, curlBack: 0.26, len: 0.64, width: 0.135 },
+        { yaw: 0.44, pitch: -0.14, drop: 0.38, curlBack: 0.24, len: 0.62, width: 0.132 },
+        { yaw: -0.85, pitch: 0.18, drop: 0.22, curlBack: 0.3, len: 0.58, width: 0.125 },
+        { yaw: 0.85, pitch: 0.22, drop: 0.18, curlBack: 0.28, len: 0.57, width: 0.125 },
+        { yaw: -0.26, pitch: 0.62, drop: 0.1, curlBack: 0.34, len: 0.56, width: 0.128 },
+        { yaw: 0.28, pitch: 0.72, drop: 0.06, curlBack: 0.32, len: 0.54, width: 0.124 },
+      ];
+
+      for (let p = 0; p < tepalSpecs.length; p += 1) {
+        const ts = tepalSpecs[p];
+        if (!ts) continue;
+        const pSeed = rng() * 100 + f * 7.3 + p * 3.1;
+        const cosY = Math.cos(ts.yaw);
+        const sinY = Math.sin(ts.yaw);
+        const pLen = ts.len * spread * (0.94 + rng() * 0.12);
+        const pWidth = ts.width * spread;
+
+        builder.addSurfaceGrid(14, 5, (u, sv) => {
+          const v = sv * 2 - 1;
+          // Graceful tapered ribbon silhouette with ruffled wavy edges
+          const widthEnv = Math.pow(Math.sin(Math.pow(Math.max(0.02, u), 0.54) * Math.PI), 0.72);
+          const wave = Math.sin(u * Math.PI * 5.8 + pSeed) * 0.032 * spread * u;
+          const across = v * pWidth * 0.5 * Math.max(0.07, widthEnv);
+
+          // Smooth outward arch with organic backward recurve near the tip (matching real Lycoris tepals!)
+          const along = (0.02 + u * 0.96 - Math.pow(u, 2.35) * ts.curlBack) * pLen;
+          const rise =
+            (Math.sin(u * Math.PI * 0.78) * (0.16 + ts.pitch * 0.52) +
+              u * ts.pitch * 0.34 -
+              Math.pow(u, 1.85) * ts.drop) *
+            pLen;
+          const keel = (1 - Math.abs(v)) * 0.02 * spread * widthEnv;
+
+          const outR = along * cosY - across * sinY * 0.55;
+          const tanZ = along * sinY + across * cosY + wave * 0.5;
+          const upY = rise + keel + wave * v * 0.95;
+
+          const [wx, wy, wz] = floretToWorld(outR, upY, tanZ);
+
+          // Subtle pale throat touch right at pedicel base -> deep velvet crimson -> luminous scarlet ridge
+          const col =
+            u < 0.08
+              ? lerpRgb(throatPale, deepCrimson, clamp01(u / 0.08))
+              : lerpRgb(
+                  deepCrimson,
+                  lerpRgb(richVelvet, brightEdge, clamp01((1 - Math.abs(v)) * 0.45 + u * 0.55)),
+                  clamp01(0.24 + u * 0.76),
+                );
+          return { x: wx, y: wy, z: wz, r: col[0], g: col[1], b: col[2] };
+        });
+      }
+
+      // 6 organic sweeping J-curved crimson filaments per floret (36 total!),
+      // fanning out in varied graceful arcs around the open hollow center!
+      for (let s = 0; s < 6; s += 1) {
+        const sSpread = ((s - 2.5) / 2.5) * 0.62 + (rng() - 0.5) * 0.14;
+        const cosS = Math.cos(sSpread);
+        const sinS = Math.sin(sSpread);
+        const heightVar = 0.72 + rng() * 0.48;
+        const sReach = (0.62 + (s % 3) * 0.09 + rng() * 0.1) * spread;
+        const sLift = (0.46 + ((s + f) % 3) * 0.14) * heightVar * spread;
+        const dip = (0.14 + (s % 2) * 0.06 + rng() * 0.04) * spread;
+
+        const pts: THREE.Vector3[] = [];
+        const radii: number[] = [];
+        const steps = 11;
+        for (let k = 0; k <= steps; k += 1) {
+          const u = k / steps;
+          // Sweep gracefully outward with deep organic elbow dip, then curl high UPWARD & slightly inward!
+          const radialDist = sReach * Math.sin(u * Math.PI * 0.65) + sReach * 0.12 * u;
+          const upY = -Math.sin(u * Math.PI * 0.78) * dip + Math.pow(u, 2.05) * sLift;
+          const outR = radialDist * cosS;
+          const tanZ = radialDist * sinS;
+          const [wx, wy, wz] = floretToWorld(outR, upY, tanZ);
+          pts.push(new THREE.Vector3(wx, wy, wz));
+          radii.push(0.013 * (1 - u * 0.34) * headScale);
+        }
+
+        builder.addTaperedTube(pts, radii, 5, (t) =>
+          lerpRgb(deepCrimson, brightEdge, clamp01(0.2 + t * 0.8)),
+        );
+
+        // Slender flat horizontal T-shaped crimson anther bar perched cleanly at the tip!
+        const tip = pts[pts.length - 1];
+        if (tip) {
+          const halfBar = 0.044 * headScale;
+          const tx = -sinF * halfBar;
+          const tz = cosF * halfBar;
+          builder.addTaperedTube(
+            [
+              new THREE.Vector3(tip.x - tx, tip.y - 0.005 * headScale, tip.z - tz),
+              new THREE.Vector3(tip.x, tip.y + 0.006 * headScale, tip.z),
+              new THREE.Vector3(tip.x + tx, tip.y - 0.005 * headScale, tip.z + tz),
+            ],
+            [0.008 * headScale, 0.015 * headScale, 0.008 * headScale],
+            5,
+            () => antherCol,
+            true,
+          );
+        }
+      }
+    }
+    return;
+  }
+
   // 4. STARGAZER LILY (Videos 4 & 6) — 6 sculpted speckled recurved petals + 6 dark-anther stamens + pistil
   if (form === 'lily') {
     for (let layer = 0; layer < 2; layer += 1) {
@@ -1421,13 +1597,15 @@ export function buildFlowerMesh(options: BuildFlowerMeshOptions): BuiltFlowerMes
       ? 1.08
       : form === 'lily' || form === 'orchid'
         ? 0.96
-        : form === 'spider-lily'
-          ? 0.58
-          : form === 'rosette' || form === 'lotus' || form === 'hydrangea'
-            ? 0.82
-            : form === 'calla'
-              ? 0.68
-              : 0.56;
+        : form === 'spider-lily-open'
+          ? 0.18
+          : form === 'spider-lily'
+            ? 0.58
+            : form === 'rosette' || form === 'lotus' || form === 'hydrangea'
+              ? 0.82
+              : form === 'calla'
+                ? 0.68
+                : 0.56;
 
   if (form === 'babys-breath') {
     // True 3D fluffy bridal cloud of 32+ glowing pearl starlets across varied vertical & radial layers (Video 5!)
