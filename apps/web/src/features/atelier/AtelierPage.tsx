@@ -216,6 +216,8 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
   const [panelCollapsed, setPanelCollapsed] = useState(false);
   const [viewportMode, setViewportMode] = useState<StageViewportMode>('fill');
   const [simulateSeal, setSimulateSeal] = useState(false);
+  const [simOpened, setSimOpened] = useState(false);
+  const [showSpotifyWidget, setShowSpotifyWidget] = useState(false);
   const [playing, setPlaying] = useState(true);
   const [snapshot, setSnapshot] = useState<TimelineSnapshot | null>(null);
 
@@ -1639,11 +1641,36 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
                         }}
                       />
 
-                      <SpotifyEmbed
-                        trackId={draft.music.trackId}
-                        startAtSeconds={activeMusicStart}
-                        compact={true}
-                      />
+                      {draft.music.previewUrl ? (
+                        <div className="space-y-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowSpotifyWidget((prev) => !prev);
+                            }}
+                            className="w-full rounded-lg border border-[#2c2026] bg-[#120b10] py-1.5 text-[11px] text-[#b89fa7] transition hover:border-[#1db954]/50 hover:text-[#86efac]"
+                          >
+                            {showSpotifyWidget
+                              ? 'Ocultar widget do Spotify'
+                              : 'Abrir widget oficial do Spotify (opcional)'}
+                          </button>
+                          {showSpotifyWidget && (
+                            <SpotifyEmbed
+                              trackId={draft.music.trackId}
+                              startAtSeconds={activeMusicStart}
+                              compact={true}
+                              directIframeOnly={true}
+                            />
+                          )}
+                        </div>
+                      ) : (
+                        <SpotifyEmbed
+                          trackId={draft.music.trackId}
+                          startAtSeconds={activeMusicStart}
+                          compact={true}
+                          directIframeOnly={true}
+                        />
+                      )}
                     </div>
                   )}
 
@@ -2031,8 +2058,17 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
               </span>
               <button
                 type="button"
+                title="Testar a abertura exatamente como quem recebe o link verá"
                 onClick={() => {
-                  setSimulateSeal((prev) => !prev);
+                  const nextSim = !simulateSeal;
+                  setSimulateSeal(nextSim);
+                  setSimOpened(false);
+                  if (nextSim) {
+                    rendererRef.current?.reset();
+                  } else {
+                    setPlaying(true);
+                    rendererRef.current?.play();
+                  }
                 }}
                 className={`rounded-lg border px-2 py-1 font-mono text-[10px] transition sm:px-2.5 ${
                   simulateSeal
@@ -2040,7 +2076,7 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
                     : 'border-[#2c2026] text-[#b89fa7] hover:border-[#e8436d]'
                 }`}
               >
-                {simulateSeal ? 'Simulando' : 'Simular'}
+                {simulateSeal ? 'Sair da simulação' : 'Simular entrega'}
               </button>
             </div>
           </div>
@@ -2050,25 +2086,74 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
               <div
                 className={`relative overflow-hidden rounded-2xl border border-[#2c2026] shadow-[0_0_80px_rgba(232,67,109,0.12)] ${stageFrameClass}`}
               >
-                <SceneCanvas
-                  sceneInput={sceneInput}
-                  playing={playing}
-                  waitForSealInteraction={simulateSeal}
-                  rendererRef={rendererRef}
-                  onSnapshot={handleSnapshot}
-                  className="h-full w-full"
-                />
-                {simulateSeal && snapshot?.stage === 'sealed' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      rendererRef.current?.triggerSealOpen();
-                    }}
-                    className="absolute bottom-14 left-1/2 -translate-x-1/2 rounded-full border border-[#ff9bb3]/60 bg-[#1a0d14]/90 px-5 py-2 text-xs font-medium text-[#fff0f4] shadow-[0_0_24px_rgba(232,67,109,0.45)]"
-                  >
-                    Toque para abrir o lacre
-                  </button>
-                )}
+                {(() => {
+                  const simHasSeal = effectiveAnim?.stages.includes('sealed') ?? false;
+                  const showSimCurtain = simulateSeal && !simHasSeal && !simOpened;
+                  const showSimSealBtn =
+                    simulateSeal &&
+                    simHasSeal &&
+                    !simOpened &&
+                    (snapshot === null || snapshot.stage === 'sealed');
+
+                  return (
+                    <>
+                      <SceneCanvas
+                        sceneInput={sceneInput}
+                        playing={playing && !showSimCurtain}
+                        waitForSealInteraction={simulateSeal}
+                        showCameraControls={!showSimCurtain}
+                        rendererRef={rendererRef}
+                        onSnapshot={handleSnapshot}
+                        className="h-full w-full"
+                      />
+                      {showSimCurtain && (
+                        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-[#050307]/95 px-6 text-center backdrop-blur-md">
+                          <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full border border-[#ff9bb3]/45 bg-[#e8436d]/15 text-[#ff9bb3] shadow-[0_0_32px_rgba(232,67,109,0.45)]">
+                            <Heart className="h-6 w-6 animate-pulse fill-current" />
+                          </div>
+                          <p
+                            className="text-2xl font-semibold text-[#f8eef1]"
+                            style={{ fontFamily: 'var(--font-display)' }}
+                          >
+                            {draft.title}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSimOpened(true);
+                              setPlaying(true);
+                              rendererRef.current?.reset();
+                              rendererRef.current?.triggerSealOpen();
+                              rendererRef.current?.play();
+                            }}
+                            className="mt-6 flex items-center gap-2 rounded-full border border-[#ff9bb3]/60 bg-[#e8436d] px-6 py-2.5 text-xs font-medium text-white shadow-[0_0_28px_rgba(232,67,109,0.5)] transition hover:scale-105"
+                          >
+                            <Heart className="h-3.5 w-3.5 fill-current" />
+                            <span>Toque para abrir seu presente</span>
+                          </button>
+                        </div>
+                      )}
+                      {showSimSealBtn && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSimOpened(true);
+                            setPlaying(true);
+                            rendererRef.current?.triggerSealOpen();
+                            rendererRef.current?.play();
+                          }}
+                          className={`absolute left-1/2 z-10 -translate-x-1/2 rounded-full border border-[#ff9bb3]/60 bg-[#1a0d14]/90 px-5 py-2 text-xs font-medium text-[#fff0f4] shadow-[0_0_24px_rgba(232,67,109,0.45)] backdrop-blur-md transition hover:scale-105 hover:bg-[#e8436d] ${
+                            sceneInput.visual.showLiveCode
+                              ? 'bottom-[calc(min(180px,max(96px,21%))+0.75rem)]'
+                              : 'bottom-10'
+                          }`}
+                        >
+                          Toque para abrir o lacre
+                        </button>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
             )}
           </div>
@@ -2088,6 +2173,7 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
             <button
               type="button"
               onClick={() => {
+                setSimOpened(false);
                 rendererRef.current?.reset();
               }}
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#2c2026] text-[#d4bec5] hover:border-[#e8436d]"
@@ -2099,17 +2185,25 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
             <div className="flex min-w-[100px] flex-1 flex-col gap-0.5">
               <input
                 type="range"
+                aria-label="Linha do tempo da animação"
+                data-testid="timeline-scrubber"
                 min={0}
                 max={snapshot?.totalDurationSeconds ?? 18}
                 step={0.05}
                 value={snapshot?.elapsedSeconds ?? 0}
                 onChange={(e) => {
-                  rendererRef.current?.seek(Number(e.target.value));
+                  const targetSec = Number(e.target.value);
+                  if (simulateSeal && targetSec > 0.2) {
+                    setSimOpened(true);
+                  }
+                  rendererRef.current?.seek(targetSec);
                 }}
                 className="w-full accent-[#e8436d]"
               />
               <div className="flex items-center justify-between gap-2 font-mono text-[10px] whitespace-nowrap text-[#9f868f]">
-                <span className="uppercase">{snapshot?.stage ?? 'sealed'}</span>
+                <span data-testid="timeline-stage" className="uppercase">
+                  {snapshot?.stage ?? 'sealed'}
+                </span>
                 <span className="tabular-nums">
                   {snapshot?.glyphCount.toLocaleString('pt-BR') ?? 0}
                   <span className="hidden sm:inline"> glifos</span>

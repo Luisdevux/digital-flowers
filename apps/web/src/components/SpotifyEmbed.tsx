@@ -35,6 +35,7 @@ export interface SpotifyEmbedProps {
   readonly trackId: string;
   readonly startAtSeconds?: number;
   readonly compact?: boolean;
+  readonly directIframeOnly?: boolean;
   readonly className?: string;
   readonly controllerRef?: RefObject<SpotifyEmbedHandle | null>;
 }
@@ -58,7 +59,7 @@ function loadSpotifyIFrameApi(origin: string): Promise<SpotifyIFrameAPI> {
         apiLoaderPromise = null;
         reject(new Error('Spotify IFrame API timed out'));
       }
-    }, 8000);
+    }, 3000);
 
     const prevCallback = win.onSpotifyIframeApiReady;
     win.onSpotifyIframeApiReady = (api: SpotifyIFrameAPI) => {
@@ -105,6 +106,7 @@ export function SpotifyEmbed({
   trackId,
   startAtSeconds = 0,
   compact = true,
+  directIframeOnly = false,
   className = '',
   controllerRef,
 }: SpotifyEmbedProps) {
@@ -119,7 +121,8 @@ export function SpotifyEmbed({
   const latestStartRef = useRef(safeStart);
   const loadedTrackRef = useRef<string | null>(null);
   const loadedStartRef = useRef<number>(safeStart);
-  const [apiFailed, setApiFailed] = useState(false);
+  const [apiFailed, setApiFailed] = useState(directIframeOnly);
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
     latestStartRef.current = safeStart;
@@ -194,6 +197,7 @@ export function SpotifyEmbed({
               iframe.style.display = 'block';
             }
             ctrlRef.current = controller;
+            setReady(true);
 
             const tryTriggerPendingPlay = (): void => {
               if (!pendingPlayRef.current) return;
@@ -247,29 +251,48 @@ export function SpotifyEmbed({
     return null;
   }
 
-  if (apiFailed) {
+  if (apiFailed || directIframeOnly) {
     const startParam = safeStart > 0 ? `&t=${safeStart}` : '';
     const embedSrc = `${webConfig.spotifyEmbedOrigin}/embed/track/${trackId}?utm_source=generator&theme=0${startParam}`;
     return (
-      <iframe
-        key={`${trackId}-${safeStart}`}
-        title="Spotify Player"
-        src={embedSrc}
-        width="100%"
-        height={height}
-        allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
-        loading="eager"
-        referrerPolicy="strict-origin-when-cross-origin"
-        className={`rounded-xl border border-[#2c2026] bg-[#120c10] ${className}`}
-      />
+      <div
+        style={{ minHeight: height, height }}
+        className={`relative w-full overflow-hidden rounded-xl border border-[#2c2026] bg-[#120c10] ${className}`}
+      >
+        {!ready && (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center font-mono text-[10px] text-[#9f868f]">
+            Carregando player do Spotify...
+          </div>
+        )}
+        <iframe
+          key={`${trackId}-${safeStart}`}
+          title="Spotify Player"
+          src={embedSrc}
+          width="100%"
+          height={height}
+          onLoad={() => {
+            setReady(true);
+          }}
+          allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+          loading="eager"
+          referrerPolicy="strict-origin-when-cross-origin"
+          className="relative z-10 block h-full w-full border-0"
+        />
+      </div>
     );
   }
 
   return (
     <div
-      ref={hostRef}
       style={{ minHeight: height, height }}
-      className={`w-full overflow-hidden rounded-xl border border-[#2c2026] bg-[#120c10] [&_iframe]:block [&_iframe]:h-full [&_iframe]:w-full [&_iframe]:border-0 ${className}`}
-    />
+      className={`relative w-full overflow-hidden rounded-xl border border-[#2c2026] bg-[#120c10] [&_iframe]:block [&_iframe]:h-full [&_iframe]:w-full [&_iframe]:border-0 ${className}`}
+    >
+      {!ready && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center font-mono text-[10px] text-[#9f868f]">
+          Conectando player do Spotify...
+        </div>
+      )}
+      <div ref={hostRef} className="relative z-10 h-full w-full" />
+    </div>
   );
 }

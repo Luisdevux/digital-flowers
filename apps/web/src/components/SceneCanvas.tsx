@@ -84,7 +84,13 @@ export function SceneCanvas({
         rendererRef.current = null;
       }
     };
-  }, [rendererRef, waitForSealInteraction]);
+  }, [rendererRef]);
+
+  useEffect(() => {
+    const renderer = internalRef.current;
+    if (renderer === null) return;
+    renderer.setWaitForSealInteraction(waitForSealInteraction);
+  }, [waitForSealInteraction]);
 
   useEffect(() => {
     const renderer = internalRef.current;

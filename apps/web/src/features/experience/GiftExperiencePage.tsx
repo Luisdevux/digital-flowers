@@ -124,6 +124,9 @@ export function GiftExperiencePage() {
     setHasOpenedGift(true);
     // Synchronously triggered inside the user click gesture for 100% browser autoplay compliance!
     audioPlayerRef.current?.playFromStart();
+    if (!effectiveScene?.stages.includes('sealed')) {
+      rendererRef.current?.reset();
+    }
     rendererRef.current?.triggerSealOpen();
     rendererRef.current?.play();
   };
@@ -231,8 +234,8 @@ export function GiftExperiencePage() {
     templateHasSeal &&
     !hasOpenedGift &&
     (snapshot === null || snapshot.stage === 'sealed');
-  const needsMusicTap = !templateHasSeal && unlockedGift.music !== null && !hasOpenedGift;
-  const needsOpenTap = needsSealTap || needsMusicTap;
+  const needsCurtainTap = !templateHasSeal && !hasOpenedGift;
+  const needsOpenTap = needsSealTap || needsCurtainTap;
 
   const musicDockVisible = unlockedGift.music !== null && showMusicBar && !needsOpenTap;
 
@@ -241,7 +244,7 @@ export function GiftExperiencePage() {
       <div className="relative min-h-0 w-full flex-1">
         <SceneCanvas
           sceneInput={sceneInput}
-          playing={!needsMusicTap}
+          playing={!needsCurtainTap}
           waitForSealInteraction={true}
           showCameraControls={!needsOpenTap}
           rendererRef={rendererRef}
@@ -249,9 +252,52 @@ export function GiftExperiencePage() {
           className="h-full w-full"
         />
 
-        {needsOpenTap && (
+        {/* Romantic sealed-gift curtain for direct bouquet/garden gifts (never shows bare green stems!) */}
+        {needsCurtainTap && (
+          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-[#050307]/96 px-6 text-center backdrop-blur-md">
+            <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_42%,rgba(232,67,109,0.22),transparent_58%)]" />
+            <div className="relative z-10 flex max-w-sm flex-col items-center">
+              <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-full border border-[#ff9bb3]/45 bg-[#e8436d]/15 text-[#ff9bb3] shadow-[0_0_40px_rgba(232,67,109,0.45)]">
+                <Heart className="h-7 w-7 animate-pulse fill-current" />
+              </div>
+              {unlockedGift.recipientName && (
+                <p className="mb-1.5 font-mono text-[11px] tracking-[0.22em] text-[#ff9bb3] uppercase">
+                  Para {unlockedGift.recipientName}
+                </p>
+              )}
+              <h1
+                className="text-3xl font-semibold text-[#f8eef1] sm:text-4xl"
+                style={{ fontFamily: 'var(--font-display)' }}
+              >
+                {unlockedGift.title}
+              </h1>
+              {unlockedGift.letter.openingLine && (
+                <p className="mt-3 text-sm text-[#cbb4bc]">
+                  {unlockedGift.letter.openingLine}
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={handleOpenGift}
+                className="mt-8 flex items-center gap-2.5 rounded-full border border-[#ff9bb3]/60 bg-[#e8436d] px-7 py-3.5 text-sm font-medium text-white shadow-[0_0_36px_rgba(232,67,109,0.5)] transition hover:scale-105 hover:bg-[#f0567d] active:scale-95"
+              >
+                <Heart className="h-4 w-4 shrink-0 fill-current" />
+                <span>Toque para abrir seu presente</span>
+              </button>
+              {unlockedGift.music !== null && (
+                <p className="mt-3 flex items-center gap-1.5 font-mono text-[10px] text-[#9f868f]">
+                  <Music className="h-3 w-3 text-[#ff9bb3]" />
+                  <span>Com trilha sonora · ative o som</span>
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Envelope seal CTA when scene begins with the 3D ASCII sealed letter */}
+        {needsSealTap && (
           <div
-            className={`pointer-events-none absolute inset-0 flex flex-col items-center justify-end px-4 ${
+            className={`pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-end px-4 ${
               sceneInput.visual.showLiveCode
                 ? 'pb-[calc(clamp(96px,21dvh,180px)+1rem)]'
                 : 'pb-[max(2.25rem,calc(env(safe-area-inset-bottom)+1.75rem))]'
