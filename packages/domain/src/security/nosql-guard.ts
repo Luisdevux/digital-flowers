@@ -138,7 +138,7 @@ export const safeLongTextSchema = (maxLength = 2000) =>
 export const safeHttpsUrlSchema = z
   .url()
   .trim()
-  .max(512)
+  .max(1024)
   .refine((value) => {
     try {
       const parsed = new URL(value);

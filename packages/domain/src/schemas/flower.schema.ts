@@ -21,8 +21,24 @@ export const FlowerLeafShapeSchema = z.enum([
   'needle',
 ]);
 
+export const FlowerBotanicalFormSchema = z.enum([
+  'rosette',
+  'lily',
+  'goblet',
+  'daisy',
+  'orchid',
+  'spike',
+  'blossom-branch',
+  'calla',
+  'spider-lily',
+  'babys-breath',
+  'hydrangea',
+  'lotus',
+]);
+
 export const FlowerGeometrySpecSchema = z
   .object({
+    botanicalForm: FlowerBotanicalFormSchema.optional(),
     petalLayers: z.number().int().min(1).max(16),
     petalsPerLayer: z.number().int().min(1).max(40),
     radialHarmonic: z.number().min(0).max(20),
@@ -36,7 +52,7 @@ export const FlowerGeometrySpecSchema = z
     leafPairs: z.number().int().min(0).max(8),
     leafShape: FlowerLeafShapeSchema,
     hasThorns: z.boolean(),
-    headCount: z.number().int().min(1).max(20),
+    headCount: z.number().int().min(1).max(24),
   })
   .strict();
 
@@ -75,6 +91,7 @@ export const UpdateFlowerSpeciesInputSchema = z
 
 export type FlowerCenterStyle = z.infer<typeof FlowerCenterStyleSchema>;
 export type FlowerLeafShape = z.infer<typeof FlowerLeafShapeSchema>;
+export type FlowerBotanicalForm = z.infer<typeof FlowerBotanicalFormSchema>;
 export type FlowerGeometrySpec = z.infer<typeof FlowerGeometrySpecSchema>;
 export type FlowerSpecies = z.infer<typeof FlowerSpeciesSchema>;
 export type CreateFlowerSpeciesInput = z.infer<typeof CreateFlowerSpeciesInputSchema>;

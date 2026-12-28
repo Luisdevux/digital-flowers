@@ -19,6 +19,61 @@ export const GiftArrangementSchema = z.enum([
   'single-stem',
 ]);
 
+export const GiftIntroStyleSchema = z.enum([
+  'none',
+  'envelope-letter',
+  'vortex-materialize',
+  'stem-growth',
+]);
+
+export const GiftBloomStyleSchema = z.enum([
+  'sequential',
+  'spiral-wave',
+  'simultaneous',
+]);
+
+export const GiftButterflyModeSchema = z.enum([
+  'none',
+  'morpho-solo',
+  'golden-swarm',
+  'palette-swarm',
+]);
+
+export const GiftCameraChoreographySchema = z.enum([
+  'gentle-sway',
+  'macro-closeup',
+  'turntable-360',
+  'dramatic-rise',
+  'static-orbit',
+]);
+
+export const GiftBackgroundPresetSchema = z.enum([
+  'obsidian-night',
+  'velvet-midnight',
+  'rose-noir',
+  'starlit-indigo',
+  'warm-espresso',
+  'custom',
+]);
+
+export const GiftAsciiDensitySchema = z.enum(['fine', 'balanced', 'bold']);
+
+export const GiftAnimationConfigSchema = z
+  .object({
+    introStyle: GiftIntroStyleSchema.optional(),
+    bloomStyle: GiftBloomStyleSchema.optional(),
+    butterflyMode: GiftButterflyModeSchema.optional(),
+    cameraChoreography: GiftCameraChoreographySchema.optional(),
+    fallingPetals: z.boolean().optional(),
+    fireflies: z.boolean().optional(),
+    starfield: z.boolean().optional(),
+    heartConstellation: z.boolean().optional(),
+    breezeSwirl: z.boolean().optional(),
+    wrapEnabled: z.boolean().optional(),
+    animationSpeed: z.number().min(0.4).max(2.2).optional(),
+  })
+  .strict();
+
 export const GiftBouquetItemSchema = z
   .object({
     flowerSlug: slugSchema,
@@ -59,6 +114,12 @@ export const GiftVisualSchema = z
     showLiveCode: z.boolean(),
     aspectPreset: GiftAspectPresetSchema,
     particleIntensity: z.number().min(0.1).max(2),
+    animations: GiftAnimationConfigSchema.optional(),
+    backgroundPreset: GiftBackgroundPresetSchema.optional(),
+    customBackgroundColor: hexColorSchema.optional(),
+    asciiDensity: GiftAsciiDensitySchema.optional(),
+    bloomStrength: z.number().min(0).max(2).optional(),
+    ambientExposure: z.number().min(0.5).max(1.8).optional(),
   })
   .strict();
 
@@ -69,7 +130,10 @@ export const GiftMusicSchema = z
     title: safeShortTextSchema(160),
     artist: safeShortTextSchema(160),
     albumArtUrl: safeHttpsUrlSchema.optional(),
+    previewUrl: safeHttpsUrlSchema.optional(),
+    durationSeconds: z.number().int().min(1).max(3600).optional(),
     startAtSeconds: z.number().int().min(0).max(3600).optional(),
+    clipEndSeconds: z.number().int().min(1).max(3600).optional(),
   })
   .strict();
 
@@ -177,6 +241,13 @@ export type GiftStatus = z.infer<typeof GiftStatusSchema>;
 export type GiftRenderMode = z.infer<typeof GiftRenderModeSchema>;
 export type GiftAspectPreset = z.infer<typeof GiftAspectPresetSchema>;
 export type GiftArrangement = z.infer<typeof GiftArrangementSchema>;
+export type GiftIntroStyle = z.infer<typeof GiftIntroStyleSchema>;
+export type GiftBloomStyle = z.infer<typeof GiftBloomStyleSchema>;
+export type GiftButterflyMode = z.infer<typeof GiftButterflyModeSchema>;
+export type GiftCameraChoreography = z.infer<typeof GiftCameraChoreographySchema>;
+export type GiftBackgroundPreset = z.infer<typeof GiftBackgroundPresetSchema>;
+export type GiftAsciiDensity = z.infer<typeof GiftAsciiDensitySchema>;
+export type GiftAnimationConfig = z.infer<typeof GiftAnimationConfigSchema>;
 export type GiftBouquetItem = z.infer<typeof GiftBouquetItemSchema>;
 export type GiftBouquet = z.infer<typeof GiftBouquetSchema>;
 export type GiftLetter = z.infer<typeof GiftLetterSchema>;

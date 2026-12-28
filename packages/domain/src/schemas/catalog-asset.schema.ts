@@ -81,10 +81,33 @@ export const SceneTemplateConfigSchema = z
     supportsBouquet: z.boolean(),
     supportsLetter: z.boolean(),
     defaultAspectPreset: z.enum(['9:16', '16:9', '1:1']),
-    butterflyMode: z.enum(['none', 'morpho-solo', 'golden-swarm', 'palette-swarm']).optional(),
-    cameraChoreography: z.enum(['static-orbit', 'macro-closeup', 'gentle-sway']).optional(),
+    introStyle: z
+      .enum(['none', 'envelope-letter', 'vortex-materialize', 'stem-growth'])
+      .optional(),
+    bloomStyle: z.enum(['sequential', 'spiral-wave', 'simultaneous']).optional(),
+    butterflyMode: z
+      .enum(['none', 'morpho-solo', 'golden-swarm', 'palette-swarm'])
+      .optional(),
+    cameraChoreography: z
+      .enum(['static-orbit', 'macro-closeup', 'gentle-sway', 'turntable-360', 'dramatic-rise'])
+      .optional(),
     stemGrowthReveal: z.boolean().optional(),
     wrapEnabled: z.boolean().optional(),
+    fallingPetals: z.boolean().optional(),
+    fireflies: z.boolean().optional(),
+    starfield: z.boolean().optional(),
+    heartConstellation: z.boolean().optional(),
+    breezeSwirl: z.boolean().optional(),
+    backgroundPreset: z
+      .enum([
+        'obsidian-night',
+        'velvet-midnight',
+        'rose-noir',
+        'starlit-indigo',
+        'warm-espresso',
+        'custom',
+      ])
+      .optional(),
   })
   .strict();
 

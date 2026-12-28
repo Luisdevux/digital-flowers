@@ -7,6 +7,8 @@ import {
   DEFAULT_FLOWERS,
   FlowerSpeciesSchema,
   GiftMusicSchema,
+  GiftVisualSchema,
+  GoogleLoginInputSchema,
   hasUnsafeMongoKey,
   spotifyTrackIdSchema,
 } from '../src/index.js';
@@ -54,7 +56,7 @@ describe('@digital-flowers/domain', () => {
       expect(spotifyTrackIdSchema.safeParse('4uLU6hMCjMI75M1A2tKUQ!').success).toBe(false);
     });
 
-    it('validates optional Spotify startAtSeconds bounds', () => {
+    it('validates optional Spotify startAtSeconds, clipEndSeconds, durationSeconds and previewUrl', () => {
       const base = {
         provider: 'spotify' as const,
         trackId: '4uLU6hMCjMI75M1A2tKUQC',
@@ -62,8 +64,21 @@ describe('@digital-flowers/domain', () => {
         artist: 'Artist',
       };
       expect(GiftMusicSchema.safeParse({ ...base, startAtSeconds: 0 }).success).toBe(true);
-      expect(GiftMusicSchema.safeParse({ ...base, startAtSeconds: 95 }).success).toBe(true);
-      expect(GiftMusicSchema.safeParse({ ...base, startAtSeconds: 3600 }).success).toBe(true);
+      expect(
+        GiftMusicSchema.safeParse({
+          ...base,
+          startAtSeconds: 10,
+          clipEndSeconds: 28,
+          durationSeconds: 215,
+          previewUrl: 'https://audio-ssl.itunes.apple.com/preview/song.m4a',
+        }).success,
+      ).toBe(true);
+      expect(
+        GiftMusicSchema.safeParse({
+          ...base,
+          previewUrl: 'http://insecure.example/song.mp3',
+        }).success,
+      ).toBe(false);
       expect(GiftMusicSchema.safeParse({ ...base, startAtSeconds: -1 }).success).toBe(false);
       expect(GiftMusicSchema.safeParse({ ...base, startAtSeconds: 3601 }).success).toBe(false);
       expect(GiftMusicSchema.safeParse({ ...base, startAtSeconds: 12.5 }).success).toBe(false);
@@ -71,8 +86,8 @@ describe('@digital-flowers/domain', () => {
   });
 
   describe('Default catalog dataset', () => {
-    it('validates all 13 parametric flower species with unique slugs', () => {
-      expect(DEFAULT_FLOWERS).toHaveLength(13);
+    it('validates all 16 parametric flower species with unique slugs', () => {
+      expect(DEFAULT_FLOWERS).toHaveLength(16);
       const slugs = new Set<string>();
       for (const flower of DEFAULT_FLOWERS) {
         const result = FlowerSpeciesSchema.safeParse(flower);
@@ -124,6 +139,42 @@ describe('@digital-flowers/domain', () => {
         ownerId: 'attacker-injected-id',
       });
       expect(result.success).toBe(false);
+    });
+
+    it('accepts composable animations, stage visuals and GoogleLoginInputSchema', () => {
+      expect(
+        GiftVisualSchema.safeParse({
+          renderMode: 'ascii-3d',
+          glyphSetSlug: 'matrix-petal',
+          paletteSlug: 'blush-pink',
+          showLiveCode: false,
+          aspectPreset: '9:16',
+          particleIntensity: 1.2,
+          backgroundPreset: 'custom',
+          customBackgroundColor: '#0c0512',
+          asciiDensity: 'fine',
+          bloomStrength: 1.4,
+          ambientExposure: 1.1,
+          animations: {
+            introStyle: 'envelope-letter',
+            bloomStyle: 'spiral-wave',
+            butterflyMode: 'golden-swarm',
+            cameraChoreography: 'turntable-360',
+            fallingPetals: true,
+            fireflies: true,
+            starfield: true,
+            heartConstellation: true,
+            breezeSwirl: true,
+            wrapEnabled: true,
+            animationSpeed: 1.2,
+          },
+        }).success,
+      ).toBe(true);
+
+      expect(
+        GoogleLoginInputSchema.safeParse({ idToken: 'eyJhbGciOiJSUzI1NiJ9.payload.signature' }).success,
+      ).toBe(true);
+      expect(GoogleLoginInputSchema.safeParse({ idToken: 'short' }).success).toBe(false);
     });
   });
 });
