@@ -12,6 +12,8 @@ import {
 import { IndexedMeshBuilder } from './mesh-utils.js';
 
 const GOLDEN_ANGLE = 2.399963229728653;
+const WAIST_Y = -0.62;
+const STEM_BASE_Y = -1.34;
 
 export interface BuildBouquetMeshOptions {
   readonly flowers: readonly ResolvedFlowerSpec[];
@@ -30,23 +32,38 @@ export interface BouquetFlowerUnit {
   readonly swayPhase: number;
   readonly baseRotX: number;
   readonly baseRotZ: number;
+  readonly stemBottomY: number;
+  readonly headTargetPos: THREE.Vector3;
+}
+
+export interface WrapMaterialEntry {
+  readonly material: THREE.MeshStandardMaterial;
+  readonly baseOpacity: number;
 }
 
 export interface BuiltBouquetMesh {
   readonly group: THREE.Group;
   readonly flowerUnits: readonly BouquetFlowerUnit[];
+  readonly stemsGroup: THREE.Group | null;
+  readonly foliageGroup: THREE.Group | null;
+  readonly foliageMaterials: readonly THREE.MeshStandardMaterial[];
   readonly wrapGroup: THREE.Group | null;
+  readonly wrapMaterials: readonly WrapMaterialEntry[];
   readonly ribbonGroup: THREE.Group | null;
+  readonly ribbonMaterials: readonly THREE.MeshStandardMaterial[];
   readonly tagAnchor: readonly [number, number, number];
 }
 
-function buildWrapMesh(wrap: WrapConfig): THREE.Group {
+function buildWrapMesh(wrap: WrapConfig): {
+  readonly group: THREE.Group;
+  readonly materials: readonly WrapMaterialEntry[];
+} {
   const group = new THREE.Group();
+  const materials: WrapMaterialEntry[] = [];
   const baseRgb = hexToRgb(wrap.baseColor);
   const edgeRgb = hexToRgb(wrap.edgeColor);
   const darkBase = scaleRgb(baseRgb, 0.5);
 
-  const waistY = -0.62;
   const bottomY = -1.42;
   const topY = wrap.style === 'minimal-sleeve' ? 0.28 : 0.56;
   const layers = Math.max(2, Math.min(4, wrap.foldLayers));
@@ -62,20 +79,18 @@ function buildWrapMesh(wrap: WrapConfig): THREE.Group {
     builder.addSurfaceGrid(uSteps, vSteps, (u, v) => {
       const angle = v * Math.PI * 2 + layer * 0.48;
       const y = bottomY + u * (topY - bottomY);
-      const distFromWaist = y - waistY;
+      const distFromWaist = y - WAIST_Y;
       const baseR =
         distFromWaist >= 0
-          ? 0.21 + Math.pow(distFromWaist / (topY - waistY), 0.9) * 0.94 * spread
-          : 0.21 + (Math.abs(distFromWaist) / (waistY - bottomY)) * 0.34;
+          ? 0.21 + Math.pow(distFromWaist / (topY - WAIST_Y), 0.9) * 0.94 * spread
+          : 0.21 + (Math.abs(distFromWaist) / (WAIST_Y - bottomY)) * 0.34;
 
       const pleatFreq = wrap.style === 'kraft' ? 8 : 6;
       const pleat = Math.sin(angle * pleatFreq + layerT * 1.9) * pleatAmp * Math.pow(u, 1.12);
-      // Tall scalloped florist collar rising gracefully behind the flowers (Videos 3 & 6!)
       const backCollar =
         Math.max(0, -Math.sin(angle)) *
         (wrap.style === 'minimal-sleeve' ? 0.24 : 0.68) *
         Math.pow(u, 1.25);
-      // Diagonal front fold wings framing the blooms like luxury florist wrapping paper
       const sideFlaps =
         Math.abs(Math.cos(angle)) *
         0.22 *
@@ -97,30 +112,38 @@ function buildWrapMesh(wrap: WrapConfig): THREE.Group {
       return { x, y: fy, z, r: col[0], g: col[1], b: col[2] };
     });
 
+    const baseOpacity = Math.max(0.56, wrap.opacity - layerT * 0.07);
     const mat = new THREE.MeshStandardMaterial({
       vertexColors: true,
       roughness: wrap.style === 'translucent-veil' ? 0.38 : 0.74,
       metalness: wrap.style === 'translucent-veil' ? 0.08 : 0.02,
       side: THREE.DoubleSide,
-      transparent: wrap.opacity < 0.98,
-      opacity: Math.max(0.56, wrap.opacity - layerT * 0.07),
+      transparent: true,
+      opacity: baseOpacity,
     });
 
+    materials.push({ material: mat, baseOpacity });
     group.add(new THREE.Mesh(builder.toBufferGeometry(), mat));
   }
 
-  return group;
+  return { group, materials };
 }
 
+/**
+ * Anchors the ribbon group at the exact bouquet waist (0, WAIST_Y, 0) so the bow
+ * ties and unfurls gracefully AT the waist instead of flying down from the origin!
+ */
 function buildRibbonMesh(ribbon: RibbonConfig): {
   readonly group: THREE.Group;
+  readonly materials: readonly THREE.MeshStandardMaterial[];
   readonly tagAnchor: readonly [number, number, number];
 } {
   const group = new THREE.Group();
+  group.position.set(0, WAIST_Y, 0);
+
   const baseRgb = hexToRgb(ribbon.color);
   const hiRgb = hexToRgb(ribbon.highlightColor);
   const darkRgb = scaleRgb(baseRgb, 0.52);
-  const waistY = -0.62;
   const bandHalfH = 0.082 * ribbon.width;
 
   const ribbonMat = new THREE.MeshStandardMaterial({
@@ -128,11 +151,13 @@ function buildRibbonMesh(ribbon: RibbonConfig): {
     roughness: ribbon.style === 'velvet-band' ? 0.8 : ribbon.style === 'twine' ? 0.92 : 0.26,
     metalness: ribbon.style === 'satin-bow' ? 0.22 : 0.05,
     side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 1,
   });
 
   const builder = new IndexedMeshBuilder();
 
-  // Waist band collar wrapping around bouquet stem waist
+  // Waist band collar (local y = 0 at WAIST_Y)
   builder.addSurfaceGrid(5, 36, (u, v) => {
     const angle = v * Math.PI * 2;
     const h = (u * 2 - 1) * bandHalfH;
@@ -141,7 +166,7 @@ function buildRibbonMesh(ribbon: RibbonConfig): {
     const col = lerpRgb(darkRgb, hiRgb, sheen);
     return {
       x: Math.cos(angle) * r,
-      y: waistY + h,
+      y: h,
       z: Math.sin(angle) * r * 0.9,
       r: col[0],
       g: col[1],
@@ -152,7 +177,7 @@ function buildRibbonMesh(ribbon: RibbonConfig): {
   // Plump sculpted center satin knot
   builder.addSphere(
     0,
-    waistY,
+    0,
     0.255,
     0.105 * Math.min(1.45, ribbon.width),
     0.095 * Math.min(1.45, ribbon.width),
@@ -162,7 +187,7 @@ function buildRibbonMesh(ribbon: RibbonConfig): {
     (u) => lerpRgb(baseRgb, hiRgb, clamp01(0.28 + Math.sin(u * Math.PI) * 0.68)),
   );
 
-  // Dual wide sculpted satin bow loops (Videos 3 & 5!)
+  // Dual wide sculpted satin bow loops
   const loopScale =
     ribbon.style === 'satin-bow'
       ? 1.22
@@ -178,7 +203,7 @@ function buildRibbonMesh(ribbon: RibbonConfig): {
       const strip = (v - 0.5) * bandHalfH * 2.25;
       const loopR = Math.sin(u * Math.PI);
       const lx = side * (0.04 + loopR * 0.5 * loopScale);
-      const ly = waistY + Math.sin(t) * 0.21 * loopScale * (0.45 + 0.55 * loopR) + strip * 0.72;
+      const ly = Math.sin(t) * 0.21 * loopScale * (0.45 + 0.55 * loopR) + strip * 0.72;
       const lz = 0.24 + loopR * 0.15 + Math.cos(t) * 0.05;
       const sheen = clamp01(
         0.22 + 0.74 * Math.sin(u * Math.PI) * (0.58 + 0.42 * Math.sin(v * Math.PI)),
@@ -194,7 +219,7 @@ function buildRibbonMesh(ribbon: RibbonConfig): {
       const wOff = (v - 0.5) * bandHalfH * 1.65;
       const fork = u > 0.88 ? Math.abs(v - 0.5) * 0.14 * ((u - 0.88) / 0.12) : 0;
       const tx = side * (0.06 + u * 0.38 + Math.sin(u * Math.PI) * 0.05) + wOff;
-      const ty = waistY - u * 0.68 + fork;
+      const ty = -u * 0.68 + fork;
       const tz = 0.25 + Math.sin(u * Math.PI * 0.85) * 0.1;
       const sheen = clamp01(0.28 + 0.64 * (1 - u * 0.5) * (0.5 + 0.5 * Math.sin(v * Math.PI)));
       const col = lerpRgb(darkRgb, hiRgb, sheen);
@@ -202,13 +227,13 @@ function buildRibbonMesh(ribbon: RibbonConfig): {
     });
   }
 
-  const tagAnchor: readonly [number, number, number] = [0.58, waistY - 0.28, 0.34];
+  const tagAnchorWorld: readonly [number, number, number] = [0.58, WAIST_Y - 0.28, 0.34];
   if (ribbon.hasTag) {
     builder.addTaperedTube(
       [
-        new THREE.Vector3(0.06, waistY - 0.02, 0.26),
-        new THREE.Vector3(0.3, waistY - 0.15, 0.31),
-        new THREE.Vector3(tagAnchor[0], tagAnchor[1], tagAnchor[2]),
+        new THREE.Vector3(0.06, -0.02, 0.26),
+        new THREE.Vector3(0.3, -0.15, 0.31),
+        new THREE.Vector3(tagAnchorWorld[0], tagAnchorWorld[1] - WAIST_Y, tagAnchorWorld[2]),
       ],
       [0.011, 0.009, 0.009],
       5,
@@ -217,7 +242,7 @@ function buildRibbonMesh(ribbon: RibbonConfig): {
   }
 
   group.add(new THREE.Mesh(builder.toBufferGeometry(), ribbonMat));
-  return { group, tagAnchor };
+  return { group, materials: [ribbonMat], tagAnchor: tagAnchorWorld };
 }
 
 export function buildBouquetMesh(options: BuildBouquetMeshOptions): BuiltBouquetMesh {
@@ -236,10 +261,14 @@ export function buildBouquetMesh(options: BuildBouquetMeshOptions): BuiltBouquet
   const rng = createPrng(options.seed + 307);
 
   if (useWrap) {
+    const foliageGroup = new THREE.Group();
+    const foliageMaterials: THREE.MeshStandardMaterial[] = [];
     const foliageBuilder = new IndexedMeshBuilder();
+
+    const stemsGroup = new THREE.Group();
+    stemsGroup.position.set(0, STEM_BASE_Y, 0);
     const stemBuilder = new IndexedMeshBuilder();
 
-    // Sort focal blooms near center-front and airy fillers (babys-breath / lavender) around perimeter
     const ordered = [...expanded].sort((a, b) => {
       const fa = resolveBotanicalForm(a.species.geometrySpec);
       const fb = resolveBotanicalForm(b.species.geometrySpec);
@@ -256,7 +285,6 @@ export function buildBouquetMesh(options: BuildBouquetMeshOptions): BuiltBouquet
       const norm = totalStems === 1 ? 0 : i / (totalStems - 1);
       const form = resolveBotanicalForm(spec.species.geometrySpec);
 
-      // True hemispherical florist dome so every bloom faces cleanly outward with generous breathing room!
       const domeRadius = Math.min(0.95, 0.68 + Math.min(12, totalStems) * 0.022);
       let offsetX = 0;
       let offsetY = 0.78;
@@ -278,7 +306,6 @@ export function buildBouquetMesh(options: BuildBouquetMeshOptions): BuiltBouquet
         rotX = Math.sin(angle) * polar * 0.46;
         rotZ = -Math.cos(angle) * polar * 0.46;
       } else {
-        // spiral-classic: lush rounded dome facing softly forward like Videos 3, 5 & 6!
         const polar = radial * 0.88;
         offsetX = Math.sin(polar) * Math.cos(angle) * domeRadius * 1.06;
         offsetY = 0.54 + Math.cos(polar) * 0.54;
@@ -287,7 +314,6 @@ export function buildBouquetMesh(options: BuildBouquetMeshOptions): BuiltBouquet
         rotZ = -Math.cos(angle) * polar * 0.44;
       }
 
-      // Scale harmonizes cleanly from solo bloom up to 18-stem bridal cloud
       const baseScale =
         totalStems === 1
           ? 1.12
@@ -322,18 +348,20 @@ export function buildBouquetMesh(options: BuildBouquetMeshOptions): BuiltBouquet
         swayPhase: built.swayPhase,
         baseRotX: rotX,
         baseRotZ: rotZ,
+        stemBottomY: built.stemBottomY,
+        headTargetPos: new THREE.Vector3(0, 0, 0),
       });
 
-      // Converging emerald stem through the cinched ribbon waist down to bottom of wrap cone
+      // Converging emerald stem shifted relative to STEM_BASE_Y so it grows cleanly upward!
       const stemRgb = hexToRgb(spec.palette.stem);
       const leafRgb = hexToRgb(spec.palette.leaf);
       const bottomX = -offsetX * 0.25;
       const bottomZ = -offsetZ * 0.22;
       stemBuilder.addTaperedTube(
         [
-          new THREE.Vector3(bottomX, -1.34, bottomZ),
-          new THREE.Vector3(offsetX * 0.22, -0.62, offsetZ * 0.22),
-          new THREE.Vector3(offsetX, offsetY - 0.14, offsetZ),
+          new THREE.Vector3(bottomX, 0, bottomZ),
+          new THREE.Vector3(offsetX * 0.22, WAIST_Y - STEM_BASE_Y, offsetZ * 0.22),
+          new THREE.Vector3(offsetX, offsetY - 0.14 - STEM_BASE_Y, offsetZ),
         ],
         [0.028, 0.03, 0.026],
         6,
@@ -360,38 +388,43 @@ export function buildBouquetMesh(options: BuildBouquetMeshOptions): BuiltBouquet
           scale: 1.08 + (l % 3) * 0.1,
         });
       }
-      group.add(
-        new THREE.Mesh(
-          foliageBuilder.toBufferGeometry(),
-          createBotanicalMaterial({ roughness: 0.66 }),
-        ),
-      );
+      const foliageMat = createBotanicalMaterial({ roughness: 0.66, opacity: 1 });
+      foliageMat.transparent = true;
+      foliageMaterials.push(foliageMat);
+      foliageGroup.add(new THREE.Mesh(foliageBuilder.toBufferGeometry(), foliageMat));
+      group.add(foliageGroup);
     }
 
-    group.add(
+    stemsGroup.add(
       new THREE.Mesh(stemBuilder.toBufferGeometry(), createBotanicalMaterial({ roughness: 0.72 })),
     );
+    group.add(stemsGroup);
 
-    const wrapGroup = buildWrapMesh(options.wrap);
-    group.add(wrapGroup);
+    const wrapBuilt = buildWrapMesh(options.wrap);
+    group.add(wrapBuilt.group);
 
-    const ribbon = buildRibbonMesh(options.ribbon);
-    group.add(ribbon.group);
+    const ribbonBuilt = buildRibbonMesh(options.ribbon);
+    group.add(ribbonBuilt.group);
 
     return {
       group,
       flowerUnits,
-      wrapGroup,
-      ribbonGroup: ribbon.group,
-      tagAnchor: ribbon.tagAnchor,
+      stemsGroup,
+      foliageGroup,
+      foliageMaterials,
+      wrapGroup: wrapBuilt.group,
+      wrapMaterials: wrapBuilt.materials,
+      ribbonGroup: ribbonBuilt.group,
+      ribbonMaterials: ribbonBuilt.materials,
+      tagAnchor: ribbonBuilt.tagAnchor,
     };
   }
 
-  // Open airy garden cluster / single-stem (Video 4 @walls.ascii — zero wrap, widely spaced glowing blooms on tall stems!)
+  // Open airy garden cluster / single-stem (Video 4 @walls.ascii — zero wrap, tall stems rising from ground!)
   for (let i = 0; i < totalStems; i += 1) {
     const spec = expanded[i];
     if (!spec) continue;
-    const frac = totalStems === 1 ? 0 : i / (totalStems - 1) - 0.5; // -0.5..0.5
+    const frac = totalStems === 1 ? 0 : i / (totalStems - 1) - 0.5;
     const maxSpan = Math.min(3.5, 1.45 + totalStems * 0.44);
     const spreadX = totalStems === 1 ? 0 : frac * maxSpan;
     const archY =
@@ -433,14 +466,21 @@ export function buildBouquetMesh(options: BuildBouquetMeshOptions): BuiltBouquet
       swayPhase: built.swayPhase,
       baseRotX: 0.05 + Math.abs(frac) * 0.08,
       baseRotZ: rotZ,
+      stemBottomY: built.stemBottomY,
+      headTargetPos: built.headTargetPos,
     });
   }
 
   return {
     group,
     flowerUnits,
+    stemsGroup: null,
+    foliageGroup: null,
+    foliageMaterials: [],
     wrapGroup: null,
+    wrapMaterials: [],
     ribbonGroup: null,
+    ribbonMaterials: [],
     tagAnchor: [0.34, -0.5, 0.2],
   };
 }

@@ -112,21 +112,21 @@ export function computeTimelineSchedule(
   const stages = effective.stages;
   const totalChars = letter.pages.reduce((sum, page) => sum + page.length, 0);
   const minReadingSeconds = Math.max(
-    4.0,
-    (totalChars * letter.typewriterSpeedMs) / 1000 + letter.pages.length * 1.4,
+    4.2,
+    (totalChars * letter.typewriterSpeedMs) / 1000 + letter.pages.length * 1.5,
   );
 
   const weights: Record<SceneStage, number> = {
-    sealed: 2.2,
-    opening: 2.0,
+    sealed: 2.0,
+    opening: 2.4,
     reading: minReadingSeconds,
-    morphing: 2.4,
-    blooming: 5.5,
+    morphing: 2.8,
+    blooming: 6.2,
     bloomed: 4.5,
   };
 
   const rawTotal = stages.reduce((sum, stage) => sum + weights[stage], 0);
-  const targetTotal = Math.max(effective.defaultDurationSeconds, rawTotal * 0.9);
+  const targetTotal = Math.max(effective.defaultDurationSeconds, rawTotal * 0.92);
   const scaleFactor = rawTotal > 0 ? targetTotal / rawTotal : 1;
 
   const intervals: StageInterval[] = [];
@@ -167,35 +167,50 @@ export function evaluateTimeline(options: EvaluateTimelineOptions): TimelineSnap
   const firstStage = schedule.intervals[0]?.stage ?? 'bloomed';
   const lastInterval = schedule.intervals[schedule.intervals.length - 1];
 
-  let effectiveElapsed = Math.max(0, options.elapsedSeconds);
-  const hasSealedStage = schedule.intervals.some((item) => item.stage === 'sealed');
+  const rawElapsed = Math.max(0, options.elapsedSeconds);
+  const sealedInterval = schedule.intervals.find((item) => item.stage === 'sealed');
+  const hasSealedStage = sealedInterval !== undefined;
 
-  if (options.waitForSealInteraction === true && hasSealedStage) {
-    if (options.sealOpenedAtSeconds === null || options.sealOpenedAtSeconds === undefined) {
-      const sealedInterval = schedule.intervals.find((item) => item.stage === 'sealed');
-      const holdPoint = sealedInterval
-        ? Math.min(sealedInterval.durationSeconds * 0.65, effectiveElapsed)
-        : 0;
-      return {
-        elapsedSeconds: effectiveElapsed,
-        totalDurationSeconds: schedule.totalDurationSeconds,
-        progress:
-          schedule.totalDurationSeconds > 0 ? clamp01(holdPoint / schedule.totalDurationSeconds) : 0,
-        stage: 'sealed',
-        stageProgress: sealedInterval ? clamp01(holdPoint / sealedInterval.durationSeconds) : 0,
-        envelopeOpenProgress: 0,
-        letterRiseProgress: 0,
-        activePageIndex: 0,
-        visiblePageText: '',
-        showOpeningLine: true,
-        showClosingLine: false,
-        morphProgress: 0,
-        bloomProgress: 0,
-        glyphCount: options.glyphCount,
-      };
-    }
-    const sealedEnd = schedule.intervals.find((item) => item.stage === 'sealed')?.endSeconds ?? 0;
-    effectiveElapsed = sealedEnd + Math.max(0, effectiveElapsed - options.sealOpenedAtSeconds);
+  // When waiting for user tap on the sealed envelope (and seal has not been opened yet),
+  // hold gracefully on the pulsing sealed envelope without locking future seeks.
+  if (
+    options.waitForSealInteraction === true &&
+    hasSealedStage &&
+    (options.sealOpenedAtSeconds === null || options.sealOpenedAtSeconds === undefined)
+  ) {
+    const holdPoint = Math.min(sealedInterval.durationSeconds * 0.65, rawElapsed);
+    return {
+      elapsedSeconds: rawElapsed,
+      totalDurationSeconds: schedule.totalDurationSeconds,
+      progress:
+        schedule.totalDurationSeconds > 0 ? clamp01(holdPoint / schedule.totalDurationSeconds) : 0,
+      stage: 'sealed',
+      stageProgress: clamp01(holdPoint / Math.max(0.001, sealedInterval.durationSeconds)),
+      sealBreakProgress: 0,
+      envelopeOpenProgress: 0,
+      letterRiseProgress: 0,
+      letterFadeAlpha: 0,
+      activePageIndex: 0,
+      visiblePageText: '',
+      showOpeningLine: true,
+      showClosingLine: false,
+      morphProgress: 0,
+      bloomProgress: 0,
+      glyphCount: options.glyphCount,
+    };
+  }
+
+  // Direct timeline position when sealOpenedAtSeconds === 0 (scrubber-safe mode in GiftSceneRenderer);
+  // relative offset from sealOpenedAtSeconds when callers pass a positive open timestamp.
+  let effectiveElapsed = rawElapsed;
+  if (
+    options.waitForSealInteraction === true &&
+    hasSealedStage &&
+    options.sealOpenedAtSeconds !== null &&
+    options.sealOpenedAtSeconds !== undefined &&
+    options.sealOpenedAtSeconds > 0
+  ) {
+    effectiveElapsed = sealedInterval.endSeconds + Math.max(0, rawElapsed - options.sealOpenedAtSeconds);
   }
 
   const clampedElapsed = Math.min(effectiveElapsed, schedule.totalDurationSeconds);
@@ -224,22 +239,30 @@ export function evaluateTimeline(options: EvaluateTimelineOptions): TimelineSnap
   const bloomIdx = indexOf('blooming');
   const bloomedIdx = indexOf('bloomed');
 
+  // Video 1 & 2 choreography:
+  // First 54% of 'opening': wax seal cracks cleanly into two 3D halves & drifts apart clearly.
+  // Remaining 44%..100% of 'opening': hinged top flap opens smoothly upward (ZERO seal clipping!).
+  let sealBreakProgress = 0;
   let envelopeOpenProgress = 0;
   if (openingIdx !== -1) {
     if (stageIndex > openingIdx) {
+      sealBreakProgress = 1;
       envelopeOpenProgress = 1;
     } else if (stageIndex === openingIdx) {
-      envelopeOpenProgress = easeInOutCubic(stageProgress);
+      sealBreakProgress = clamp01(stageProgress / 0.54);
+      envelopeOpenProgress = easeInOutCubic(clamp01((stageProgress - 0.44) / 0.56));
     }
   }
 
   let letterRiseProgress = 0;
   if (readingIdx !== -1) {
     if (stageIndex === readingIdx) {
-      letterRiseProgress = easeOutCubic(clamp01(stageProgress / 0.22));
+      letterRiseProgress = easeOutCubic(clamp01(stageProgress / 0.24));
     } else if (stageIndex > readingIdx) {
       letterRiseProgress = 1;
     }
+  } else if (openingIdx !== -1 && stageIndex === openingIdx && stageProgress > 0.78) {
+    letterRiseProgress = easeOutCubic(clamp01((stageProgress - 0.78) / 0.22)) * 0.16;
   }
 
   let activePageIndex = 0;
@@ -276,12 +299,23 @@ export function evaluateTimeline(options: EvaluateTimelineOptions): TimelineSnap
     }
   }
 
+  // Smooth letter dissolve alpha: visible through reading, smoothly fades out during first 36% of morphing!
+  let letterFadeAlpha = 0;
+  if (readingIdx !== -1) {
+    if (stageIndex === readingIdx) {
+      letterFadeAlpha = clamp01(letterRiseProgress * 1.25);
+    } else if (morphIdx !== -1 && stageIndex === morphIdx) {
+      letterFadeAlpha = 1 - easeOutCubic(clamp01(morphProgress / 0.36));
+    }
+  }
+
+  // Linear bloomProgress (0..1 across 'blooming') so renderer sub-phases ease cleanly without double-easing!
   let bloomProgress = 1;
   if (bloomIdx !== -1) {
     if (stageIndex < bloomIdx) {
       bloomProgress = 0;
     } else if (stageIndex === bloomIdx) {
-      bloomProgress = easeOutCubic(stageProgress);
+      bloomProgress = stageProgress;
     } else if (bloomedIdx !== -1 && stageIndex >= bloomedIdx) {
       bloomProgress = 1;
     }
@@ -291,15 +325,15 @@ export function evaluateTimeline(options: EvaluateTimelineOptions): TimelineSnap
     (options.letter.openingLine ?? '').length > 0 &&
     (activeInterval.stage === 'sealed' ||
       activeInterval.stage === 'opening' ||
-      (activeInterval.stage === 'blooming' && stageProgress < 0.65));
+      (activeInterval.stage === 'blooming' && stageProgress < 0.45 && readingIdx === -1));
 
   const showClosingLine =
     (options.letter.closingLine ?? '').length > 0 &&
     (activeInterval.stage === 'bloomed' ||
-      (activeInterval.stage === 'blooming' && stageProgress >= 0.7));
+      (activeInterval.stage === 'blooming' && stageProgress >= 0.76));
 
   return {
-    elapsedSeconds: effectiveElapsed,
+    elapsedSeconds: clampedElapsed,
     totalDurationSeconds: schedule.totalDurationSeconds,
     progress:
       schedule.totalDurationSeconds > 0
@@ -307,8 +341,10 @@ export function evaluateTimeline(options: EvaluateTimelineOptions): TimelineSnap
         : 1,
     stage: activeInterval.stage,
     stageProgress,
+    sealBreakProgress,
     envelopeOpenProgress,
     letterRiseProgress,
+    letterFadeAlpha,
     activePageIndex,
     visiblePageText,
     showOpeningLine,

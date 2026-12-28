@@ -5,7 +5,13 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import type { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { hexToRgb, lerpRgb } from '../core/color.js';
-import { clamp01, createPrng, easeOutCubic, hashStringToSeed } from '../core/random.js';
+import {
+  clamp01,
+  createPrng,
+  easeInOutCubic,
+  easeOutCubic,
+  hashStringToSeed,
+} from '../core/random.js';
 import type { GiftSceneInput, TimelineSnapshot } from '../core/types.js';
 import {
   buildFallingPetalsMesh,
@@ -14,12 +20,17 @@ import {
   buildStarfieldMesh,
   type BuiltAtmosphereLayer,
 } from '../geometry/atmosphere-builder.js';
-import { buildBouquetMesh, type BouquetFlowerUnit } from '../geometry/bouquet-mesh-builder.js';
+import {
+  buildBouquetMesh,
+  type BouquetFlowerUnit,
+  type WrapMaterialEntry,
+} from '../geometry/bouquet-mesh-builder.js';
 import { buildButterflySwarm, type BuiltButterflySwarm } from '../geometry/butterfly-mesh-builder.js';
 import { buildEnvelopeMesh, type BuiltEnvelopeMesh } from '../geometry/envelope-mesh-builder.js';
 import { buildFlowerMesh } from '../geometry/flower-mesh-builder.js';
 import { disposeObjectTree } from '../geometry/mesh-utils.js';
 import {
+  computeTimelineSchedule,
   evaluateTimeline,
   resolveEffectiveSceneConfig,
   type EffectiveSceneConfig,
@@ -97,7 +108,7 @@ function aspectPresetToRatio(preset: GiftAspectPreset): number {
 
 export class GiftSceneRenderer {
   private readonly maxPixelRatio: number;
-  private readonly waitForSealInteraction: boolean;
+  private waitForSealInteraction: boolean;
 
   private container: HTMLElement | null = null;
   private outputCanvas: HTMLCanvasElement | null = null;
@@ -117,14 +128,21 @@ export class GiftSceneRenderer {
   private envelopeBuilt: BuiltEnvelopeMesh | null = null;
   private botanicalGroup: THREE.Group | null = null;
   private flowerUnits: readonly BouquetFlowerUnit[] = [];
+  private stemsGroup: THREE.Group | null = null;
+  private foliageGroup: THREE.Group | null = null;
+  private foliageMaterials: readonly THREE.MeshStandardMaterial[] = [];
   private wrapGroup: THREE.Group | null = null;
+  private wrapMaterials: readonly WrapMaterialEntry[] = [];
   private ribbonGroup: THREE.Group | null = null;
+  private ribbonMaterials: readonly THREE.MeshStandardMaterial[] = [];
   private butterflies: BuiltButterflySwarm | null = null;
   private fallingPetalsLayer: BuiltAtmosphereLayer | null = null;
   private firefliesLayer: BuiltAtmosphereLayer | null = null;
   private starfieldLayer: BuiltAtmosphereLayer | null = null;
   private heartConstellationLayer: BuiltAtmosphereLayer | null = null;
   private vortexPoints: THREE.Points | null = null;
+  private vortexOriginX = new Float32Array(0);
+  private vortexOriginY = new Float32Array(0);
   private vortexBaseAngles = new Float32Array(0);
   private vortexBaseRadii = new Float32Array(0);
   private vortexBaseY = new Float32Array(0);
@@ -148,7 +166,7 @@ export class GiftSceneRenderer {
   private effectiveConfig: EffectiveSceneConfig | null = null;
   private aspectPreset: GiftAspectPreset = '9:16';
   private elapsedSeconds = 0;
-  private sealOpenedAtSeconds: number | null = null;
+  private sealOpened = false;
   private playing = false;
   private lastFrameMs = 0;
   private rafHandle: number | null = null;
@@ -206,7 +224,6 @@ export class GiftSceneRenderer {
 
     const scene = new THREE.Scene();
 
-    // Sculpted dark-studio 3-point + luminous rim lighting (deep velvet crevices + bright petal lips!)
     const hemi = new THREE.HemisphereLight(0xfff4f8, 0x100509, 0.52);
     scene.add(hemi);
 
@@ -222,7 +239,6 @@ export class GiftSceneRenderer {
     rimLight.position.set(0.4, 3.8, -3.6);
     scene.add(rimLight);
 
-    // Crisp non-ASCII overlay scene for 3D falling petals, butterflies, fireflies, stars & constellation!
     const overlayScene = new THREE.Scene();
     overlayScene.add(new THREE.HemisphereLight(0xffffff, 0x160b14, 0.78));
     const oKey = new THREE.DirectionalLight(0xfff7ee, 1.75);
@@ -279,17 +295,28 @@ export class GiftSceneRenderer {
     }
   }
 
+  /** Toggle interactive seal-hold mode without destroying WebGL context (fixes Atelier Simular black screen!) */
+  setWaitForSealInteraction(enabled: boolean): void {
+    if (this.waitForSealInteraction === enabled) return;
+    this.waitForSealInteraction = enabled;
+    this.elapsedSeconds = 0;
+    this.sealOpened = false;
+    if (this.currentInput !== null) {
+      this.emitAndRender();
+    }
+  }
+
   setScene(input: GiftSceneInput): void {
     this.currentInput = input;
     this.effectiveConfig = resolveEffectiveSceneConfig(input.sceneTemplate, input.visual);
     this.aspectPreset = input.visual.aspectPreset;
     this.elapsedSeconds = 0;
-    this.sealOpenedAtSeconds = null;
+    this.sealOpened = false;
 
     if (this.scene !== null) {
       this.handleResize();
       this.rebuildSceneGraph(input);
-      this.renderFrame();
+      this.emitAndRender();
     }
   }
 
@@ -394,8 +421,18 @@ export class GiftSceneRenderer {
   }
 
   triggerSealOpen(): void {
-    if (this.sealOpenedAtSeconds === null) {
-      this.sealOpenedAtSeconds = this.elapsedSeconds;
+    if (this.currentInput === null) return;
+    if (!this.sealOpened) {
+      this.sealOpened = true;
+      const schedule = computeTimelineSchedule(
+        this.currentInput.sceneTemplate,
+        this.currentInput.letter,
+        this.currentInput.visual,
+      );
+      const sealedEnd = schedule.intervals.find((i) => i.stage === 'sealed')?.endSeconds ?? 0;
+      if (this.elapsedSeconds < sealedEnd) {
+        this.elapsedSeconds = sealedEnd;
+      }
       this.emitAndRender();
     }
   }
@@ -417,12 +454,29 @@ export class GiftSceneRenderer {
 
   reset(): void {
     this.elapsedSeconds = 0;
-    this.sealOpenedAtSeconds = null;
+    this.sealOpened = false;
     this.emitAndRender();
   }
 
+  /**
+   * Direct deterministic timeline scrubbing — NEVER freezes before or after opening the letter seal!
+   */
   seek(seconds: number): void {
-    this.elapsedSeconds = Math.max(0, seconds);
+    const safeSec = Math.max(0, seconds);
+    this.elapsedSeconds = safeSec;
+    if (this.currentInput !== null) {
+      const schedule = computeTimelineSchedule(
+        this.currentInput.sceneTemplate,
+        this.currentInput.letter,
+        this.currentInput.visual,
+      );
+      const sealedEnd = schedule.intervals.find((i) => i.stage === 'sealed')?.endSeconds ?? 0;
+      if (safeSec >= sealedEnd && sealedEnd > 0) {
+        this.sealOpened = true;
+      } else if (safeSec <= 0.02) {
+        this.sealOpened = false;
+      }
+    }
     this.emitAndRender();
   }
 
@@ -441,8 +495,10 @@ export class GiftSceneRenderer {
         progress: 0,
         stage: 'sealed',
         stageProgress: 0,
+        sealBreakProgress: 0,
         envelopeOpenProgress: 0,
         letterRiseProgress: 0,
+        letterFadeAlpha: 0,
         activePageIndex: 0,
         visiblePageText: '',
         showOpeningLine: false,
@@ -621,8 +677,13 @@ export class GiftSceneRenderer {
     this.envelopeBuilt = null;
     this.botanicalGroup = null;
     this.flowerUnits = [];
+    this.stemsGroup = null;
+    this.foliageGroup = null;
+    this.foliageMaterials = [];
     this.wrapGroup = null;
+    this.wrapMaterials = [];
     this.ribbonGroup = null;
+    this.ribbonMaterials = [];
     this.butterflies = null;
     this.fallingPetalsLayer = null;
     this.firefliesLayer = null;
@@ -632,34 +693,58 @@ export class GiftSceneRenderer {
     this.ambientPetals = null;
   }
 
+  /**
+   * 680 glowing embers spawning from the EXACT envelope rectangle silhouette and swirling into
+   * a tapered helical rose-petal vortex funnel shaped like the emerging bouquet (Videos 1 & 2!).
+   */
   private buildVortexParticles(input: GiftSceneInput, seed: number): THREE.Points {
     const rng = createPrng(seed + 911);
-    const count = 460;
+    const count = 680;
     const positions = new Float32Array(count * 3);
     const colors = new Float32Array(count * 3);
+    const originX = new Float32Array(count);
+    const originY = new Float32Array(count);
     const angles = new Float32Array(count);
     const radii = new Float32Array(count);
     const baseY = new Float32Array(count);
 
-    const cMid = hexToRgb(input.visualPalette.mid);
+    const cCore = hexToRgb(input.visualPalette.mid);
+    const cOuter = hexToRgb(input.visualPalette.outer);
     const cHi = hexToRgb(input.visualPalette.highlight);
+    const envOffsetY = input.visual.showLiveCode ? 0.22 : 0.0;
 
     for (let i = 0; i < count; i += 1) {
-      const a = rng() * Math.PI * 2;
-      const r = 0.08 + Math.pow(rng(), 0.7) * 0.96;
-      const y = (rng() - 0.5) * 2.2;
+      // Spawn distributed across envelope body + letter sheet rectangle
+      const ox = (rng() * 2 - 1) * 1.24;
+      const oy = (rng() * 2 - 1) * 0.92 + envOffsetY;
+
+      // 4 graceful golden helical spiral arms tapering from slender bouquet waist to glowing blossom crown
+      const hNorm = Math.pow(rng(), 0.85); // 0 = bottom stem waist, 1 = wide blossom crown
+      const armIndex = i % 4;
+      const armOffset = (armIndex / 4) * Math.PI * 2;
+      const a = armOffset + hNorm * Math.PI * 3.1 + (rng() - 0.5) * 0.55;
+      const funnelProfile = 0.14 + Math.pow(hNorm, 0.88) * 0.92;
+      const r = funnelProfile * (0.68 + rng() * 0.45);
+      const y = -1.18 + hNorm * 2.28 + envOffsetY;
+
+      originX[i] = ox;
+      originY[i] = oy;
       angles[i] = a;
       radii[i] = r;
       baseY[i] = y;
-      positions[i * 3] = Math.cos(a) * r;
-      positions[i * 3 + 1] = y;
-      positions[i * 3 + 2] = Math.sin(a) * r;
-      const col = lerpRgb(cMid, cHi, rng());
+      positions[i * 3] = ox;
+      positions[i * 3 + 1] = oy;
+      positions[i * 3 + 2] = 0.04;
+
+      const mix = clamp01(hNorm * 0.6 + rng() * 0.4);
+      const col = mix < 0.45 ? lerpRgb(cCore, cOuter, mix / 0.45) : lerpRgb(cOuter, cHi, (mix - 0.45) / 0.55);
       colors[i * 3] = col[0];
       colors[i * 3 + 1] = col[1];
       colors[i * 3 + 2] = col[2];
     }
 
+    this.vortexOriginX = originX;
+    this.vortexOriginY = originY;
     this.vortexBaseAngles = angles;
     this.vortexBaseRadii = radii;
     this.vortexBaseY = baseY;
@@ -668,7 +753,7 @@ export class GiftSceneRenderer {
     geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geom.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     const mat = new THREE.PointsMaterial({
-      size: 0.13,
+      size: 0.15,
       ...(this.softGlowTexture ? { map: this.softGlowTexture } : {}),
       vertexColors: true,
       transparent: true,
@@ -739,7 +824,7 @@ export class GiftSceneRenderer {
 
     const rootGroup = new THREE.Group();
 
-    // 1. Solid 3D Envelope + Raised Wax Seal
+    // 1. Solid 3D Envelope + Split 3D Wax Seal
     const envelopeBuilt = buildEnvelopeMesh({
       envelopeColor: input.letter.envelopeColor,
       seal: input.seal,
@@ -764,8 +849,13 @@ export class GiftSceneRenderer {
       });
       botanicalGroup.add(builtBouquet.group);
       this.flowerUnits = builtBouquet.flowerUnits;
+      this.stemsGroup = builtBouquet.stemsGroup;
+      this.foliageGroup = builtBouquet.foliageGroup;
+      this.foliageMaterials = builtBouquet.foliageMaterials;
       this.wrapGroup = builtBouquet.wrapGroup;
+      this.wrapMaterials = builtBouquet.wrapMaterials;
       this.ribbonGroup = builtBouquet.ribbonGroup;
+      this.ribbonMaterials = builtBouquet.ribbonMaterials;
       this.tagAnchorWorld.set(
         builtBouquet.tagAnchor[0],
         builtBouquet.tagAnchor[1],
@@ -792,13 +882,20 @@ export class GiftSceneRenderer {
             swayPhase: built.swayPhase,
             baseRotX: 0,
             baseRotZ: 0,
+            stemBottomY: built.stemBottomY,
+            headTargetPos: built.headTargetPos,
           },
         ];
       } else {
         this.flowerUnits = [];
       }
+      this.stemsGroup = null;
+      this.foliageGroup = null;
+      this.foliageMaterials = [];
       this.wrapGroup = null;
+      this.wrapMaterials = [];
       this.ribbonGroup = null;
+      this.ribbonMaterials = [];
       this.tagAnchorWorld.set(0.32, -0.5, 0.2);
     }
 
@@ -818,7 +915,7 @@ export class GiftSceneRenderer {
 
     const overlayRoot = new THREE.Group();
 
-    // 3. Composable Atmosphere Layers (all freely combinable!)
+    // 3. Composable Atmosphere Layers
     if (effective.butterflyMode !== 'none') {
       const swarm = buildButterflySwarm({
         mode: effective.butterflyMode,
@@ -872,7 +969,7 @@ export class GiftSceneRenderer {
       this.heartConstellationLayer = heartLayer;
     }
 
-    // 4. Morphing Spark Vortex + Subtle Ambient Shimmer
+    // 4. Morphing Spark Vortex + Ambient Shimmer
     const vortex = this.buildVortexParticles(input, seed);
     overlayRoot.add(vortex);
     this.vortexPoints = vortex;
@@ -899,7 +996,7 @@ export class GiftSceneRenderer {
       visual: this.currentInput.visual,
       glyphCount: this.glyphCount,
       waitForSealInteraction: this.waitForSealInteraction,
-      sealOpenedAtSeconds: this.sealOpenedAtSeconds,
+      sealOpenedAtSeconds: this.sealOpened ? 0 : null,
     });
   }
 
@@ -972,7 +1069,18 @@ export class GiftSceneRenderer {
       const dt = Math.min(0.1, Math.max(0, (now - this.lastFrameMs) / 1000));
       this.lastFrameMs = now;
       const speed = this.effectiveConfig?.animationSpeed ?? 1.0;
-      this.elapsedSeconds += dt * speed;
+
+      // Hold clock gracefully on sealed envelope while waiting for tap; otherwise advance smoothly
+      const holdingSeal =
+        this.waitForSealInteraction &&
+        !this.sealOpened &&
+        (this.effectiveConfig?.stages.includes('sealed') ?? false);
+      if (holdingSeal) {
+        this.elapsedSeconds += dt * 0.4;
+      } else {
+        this.elapsedSeconds += dt * speed;
+      }
+
       if (this.autoRotate) {
         this.targetAzimuth += dt * 0.42;
       }
@@ -1015,27 +1123,39 @@ export class GiftSceneRenderer {
     this.polar += (this.targetPolar - this.polar) * 0.14;
     this.zoom += (this.targetZoom - this.zoom) * 0.14;
 
+    // Envelope dissolves completely by morphProgress = 0.44 BEFORE the bouquet begins emerging at 0.68!
     const showEnvelope =
       effective.supportsLetter &&
       (snapshot.stage === 'sealed' ||
         snapshot.stage === 'opening' ||
         snapshot.stage === 'reading' ||
-        (snapshot.stage === 'morphing' && snapshot.morphProgress < 0.72));
+        (snapshot.stage === 'morphing' && snapshot.morphProgress < 0.46));
 
     const liveCodeFactor = this.currentInput.visual.showLiveCode ? 1.24 : 1.02;
     let camAz = this.azimuth;
     let camPol = this.polar;
     let radius = (this.autoCameraRadius * liveCodeFactor) / Math.max(MIN_ZOOM, this.zoom);
-    const target = showEnvelope
-      ? new THREE.Vector3(0, this.currentInput.visual.showLiveCode ? 0.22 : 0.0, 0)
-      : new THREE.Vector3(
-          this.subjectCenter.x,
-          this.subjectCenter.y - (this.currentInput.visual.showLiveCode ? 0.22 : 0.0),
-          this.subjectCenter.z,
-        );
+
+    // Smooth camera blend from envelope framing -> bouquet framing across morphing!
+    const envTargetY = this.currentInput.visual.showLiveCode ? 0.22 : 0.0;
+    const botTargetY = this.subjectCenter.y - (this.currentInput.visual.showLiveCode ? 0.22 : 0.0);
+    const camBlend =
+      !effective.supportsLetter
+        ? 1
+        : snapshot.stage === 'sealed' || snapshot.stage === 'opening' || snapshot.stage === 'reading'
+          ? 0
+          : snapshot.stage === 'morphing'
+            ? easeInOutCubic(snapshot.morphProgress)
+            : 1;
+
+    const target = new THREE.Vector3(
+      this.subjectCenter.x * camBlend,
+      envTargetY + (botTargetY - envTargetY) * camBlend,
+      this.subjectCenter.z * camBlend,
+    );
 
     const choreography = effective.cameraChoreography;
-    if (!this.userInteracted && !showEnvelope && !this.autoRotate) {
+    if (!this.userInteracted && camBlend > 0.5 && !this.autoRotate) {
       if (choreography === 'macro-closeup' && snapshot.stage === 'bloomed') {
         const macroWave =
           0.5 + 0.5 * Math.sin(snapshot.stageProgress * Math.PI * 2 - Math.PI * 0.5);
@@ -1053,6 +1173,10 @@ export class GiftSceneRenderer {
       } else if (choreography === 'gentle-sway') {
         camAz += Math.sin(t * 0.38) * 0.14;
       }
+    } else if (!this.userInteracted && camBlend <= 0.5) {
+      // Gentle living float on the sealed/open envelope (Videos 1 & 2)
+      camAz += Math.sin(t * 0.45) * 0.04;
+      camPol = 0.08 + Math.sin(t * 0.35) * 0.02;
     }
 
     const horizR = Math.cos(camPol) * radius;
@@ -1063,77 +1187,212 @@ export class GiftSceneRenderer {
     );
     this.camera.lookAt(target);
 
-    // Update envelope animation
+    // 1. Update 3D Envelope + Splitting Wax Seal (Videos 1 & 2!)
     if (this.envelopeBuilt !== null) {
       this.envelopeBuilt.group.visible = showEnvelope;
-      this.envelopeBuilt.flapPivot.rotation.x = -snapshot.envelopeOpenProgress * Math.PI * 0.96;
-      this.envelopeBuilt.paperMesh.position.y = 0.04 + snapshot.letterRiseProgress * 0.85;
-      this.envelopeBuilt.sealMesh.visible = snapshot.envelopeOpenProgress < 0.35;
-      const envAlpha =
-        snapshot.stage === 'morphing'
-          ? 1 - clamp01(snapshot.morphProgress / 0.72)
-          : snapshot.stage === 'reading'
-            ? 0.55
+      if (showEnvelope) {
+        const breakT = snapshot.sealBreakProgress ?? 0;
+        const envAlpha =
+          snapshot.stage === 'morphing'
+            ? 1 - easeOutCubic(clamp01(snapshot.morphProgress / 0.44))
             : 1;
-      for (const mat of this.envelopeBuilt.materials) {
-        mat.opacity = envAlpha;
+        const envScale =
+          snapshot.stage === 'morphing'
+            ? 1 - clamp01(snapshot.morphProgress / 0.44) * 0.12
+            : 1;
+
+        // Slight gentle downward shift during reading so the rising letter has airy headroom!
+        const readShiftY =
+          snapshot.stage === 'reading'
+            ? -0.22 * snapshot.letterRiseProgress
+            : snapshot.stage === 'morphing'
+              ? -0.22
+              : 0;
+        const baseY = this.currentInput.visual.showLiveCode ? 0.22 : 0.0;
+        this.envelopeBuilt.group.position.y = baseY + readShiftY;
+        this.envelopeBuilt.group.scale.setScalar(envScale);
+
+        // Hinged flap opens smoothly upward ONLY AFTER seal splits!
+        this.envelopeBuilt.flapPivot.rotation.x = -snapshot.envelopeOpenProgress * Math.PI * 0.94;
+        // Inner paper peeks cleanly out as flap finishes opening
+        const peek =
+          snapshot.stage === 'opening'
+            ? clamp01((snapshot.envelopeOpenProgress - 0.65) / 0.35) * 0.28
+            : snapshot.letterRiseProgress * 0.72;
+        this.envelopeBuilt.paperMesh.position.y = 0.02 + peek;
+
+        for (const mat of this.envelopeBuilt.materials) {
+          mat.opacity = envAlpha;
+        }
+
+        // Split 3D wax seal: pulses gently while sealed, cracks cleanly into two visible red halves & drifts apart!
+        const sealVisible = breakT < 0.99 && snapshot.stage !== 'reading' && snapshot.stage !== 'morphing';
+        this.envelopeBuilt.sealMesh.visible = sealVisible;
+        if (sealVisible) {
+          const pulse = snapshot.stage === 'sealed' ? 1 + Math.sin(t * 2.8) * 0.045 : 1;
+          const splitEase = easeOutCubic(breakT);
+          this.envelopeBuilt.sealMesh.scale.setScalar(pulse);
+          this.envelopeBuilt.sealLeft.position.set(
+            -splitEase * 0.54,
+            -splitEase * splitEase * 0.18,
+            splitEase * 0.08,
+          );
+          this.envelopeBuilt.sealLeft.rotation.set(0, 0, splitEase * 0.34);
+          this.envelopeBuilt.sealRight.position.set(
+            splitEase * 0.54,
+            -splitEase * splitEase * 0.18,
+            splitEase * 0.08,
+          );
+          this.envelopeBuilt.sealRight.rotation.set(0, 0, -splitEase * 0.34);
+          // Keep both cracked heart halves brightly visible through breakT = 0.62, then fade smoothly!
+          const sealAlpha = (1 - easeOutCubic(clamp01((breakT - 0.62) / 0.38))) * envAlpha;
+          for (const smat of this.envelopeBuilt.sealMaterials) {
+            smat.opacity = sealAlpha;
+            smat.emissiveIntensity =
+              (0.32 + (snapshot.stage === 'sealed' ? Math.sin(t * 2.8) * 0.14 : 0.1)) *
+              this.currentInput.seal.glowStrength;
+          }
+        }
       }
     }
 
+    // 2. Update Botanical Bouquet / Flower — NEVER visible while letter/envelope is still dissolving!
+    const bouquetRevealStart = effective.supportsLetter ? 0.66 : 0.0;
     const showBotanical =
-      snapshot.stage === 'morphing' ||
       snapshot.stage === 'blooming' ||
-      snapshot.stage === 'bloomed';
+      snapshot.stage === 'bloomed' ||
+      (snapshot.stage === 'morphing' && snapshot.morphProgress > bouquetRevealStart);
 
     const globalBloom =
       snapshot.stage === 'morphing'
-        ? clamp01((snapshot.morphProgress - 0.35) / 0.65) * 0.38
-        : snapshot.bloomProgress;
+        ? clamp01((snapshot.morphProgress - bouquetRevealStart) / Math.max(0.01, 1 - bouquetRevealStart)) * 0.14
+        : snapshot.stage === 'blooming'
+          ? effective.supportsLetter
+            ? 0.14 + snapshot.bloomProgress * 0.86
+            : snapshot.bloomProgress
+          : snapshot.stage === 'bloomed'
+            ? 1
+            : 0;
 
     if (this.botanicalGroup !== null) {
       this.botanicalGroup.visible = showBotanical;
-      const swayStrength = effective.breezeSwirl ? 0.072 : 0.042;
+      if (showBotanical) {
+        const swayStrength = effective.breezeSwirl ? 0.072 : 0.042;
+        const wrapGroup = this.wrapGroup;
+        const isWrappedBouquet = wrapGroup !== null;
 
-      for (let idx = 0; idx < this.flowerUnits.length; idx += 1) {
-        const unit = this.flowerUnits[idx];
-        if (!unit) continue;
+        // A. Wrapped bouquet stems + foliage + silk wrap + satin ribbon (ZERO wrap slicing through flowers!)
+        if (wrapGroup !== null) {
+          if (this.stemsGroup !== null) {
+            const stemT = easeOutCubic(clamp01(globalBloom / 0.28));
+            this.stemsGroup.visible = stemT > 0.02;
+            this.stemsGroup.scale.set(1, Math.max(0.02, stemT), 1);
+          }
 
-        let localT = globalBloom;
-        if (effective.bloomStyle === 'sequential') {
-          localT = clamp01((globalBloom - unit.bloomOrder * 0.58) / 0.42);
-        } else if (effective.bloomStyle === 'spiral-wave') {
-          const order =
-            this.flowerUnits.length <= 1 ? 0 : idx / Math.max(1, this.flowerUnits.length - 1);
-          localT = clamp01((globalBloom - order * 0.52) / 0.48);
+          if (this.foliageGroup !== null) {
+            const folT = easeOutCubic(clamp01((globalBloom - 0.12) / 0.26));
+            this.foliageGroup.visible = folT > 0.02;
+            this.foliageGroup.scale.setScalar(0.78 + 0.22 * folT);
+            for (const fmat of this.foliageMaterials) {
+              fmat.opacity = folT;
+            }
+          }
+
+          // Wrap paper materializes IN PLACE at scale = 1.0 via smooth veil opacity + gentle upward settle!
+          const wrapT = easeOutCubic(clamp01((globalBloom - 0.18) / 0.28));
+          wrapGroup.visible = wrapT > 0.02;
+          wrapGroup.scale.setScalar(1);
+          wrapGroup.position.y = (1 - wrapT) * -0.14;
+          for (const entry of this.wrapMaterials) {
+            entry.material.opacity = entry.baseOpacity * wrapT;
+          }
+
+          // Satin ribbon bow unfurls right AT the waist pivot (WAIST_Y = -0.62)!
+          if (this.ribbonGroup !== null) {
+            const ribT = easeOutCubic(clamp01((globalBloom - 0.34) / 0.24));
+            this.ribbonGroup.visible = ribT > 0.02;
+            this.ribbonGroup.scale.set(0.25 + 0.75 * ribT, 0.55 + 0.45 * ribT, 0.4 + 0.6 * ribT);
+            for (const rmat of this.ribbonMaterials) {
+              rmat.opacity = ribT;
+            }
+          }
         }
-        const eased = easeOutCubic(localT);
-        unit.group.visible = eased > 0.02;
-        if (!unit.group.visible) continue;
 
-        if (effective.stemGrowthReveal) {
-          unit.stemGroup.scale.set(1, Math.max(0.05, eased), 1);
-          const headT = easeOutCubic(clamp01((localT - 0.3) / 0.7));
-          unit.headGroup.scale.setScalar(Math.max(0.05, headT));
-        } else {
-          unit.group.scale.setScalar(Math.max(0.05, eased));
+        // B. Individual Flowers Bloom Choreography
+        for (let idx = 0; idx < this.flowerUnits.length; idx += 1) {
+          const unit = this.flowerUnits[idx];
+          if (!unit) continue;
+
+          if (effective.stemGrowthReveal && !isWrappedBouquet) {
+            // Video 4 (@walls.ascii): slender stems rise gracefully UPWARD first (0..0.54),
+            // then closed buds riding the exact growing tip unfurl into full luminous blooms (0.36..0.96)!
+            const stagger = unit.bloomOrder * 0.22;
+            const stemT = easeOutCubic(clamp01((globalBloom - stagger) / 0.46));
+            const headT = easeOutCubic(clamp01((globalBloom - stagger - 0.34) / 0.44));
+            unit.group.visible = stemT > 0.02;
+            if (!unit.group.visible) continue;
+
+            unit.group.scale.setScalar(1);
+            unit.stemGroup.scale.set(1, Math.max(0.02, stemT), 1);
+
+            // Flower bud rides the exact growing stem tip before unfurling!
+            const tipY =
+              unit.stemBottomY + stemT * (unit.headTargetPos.y - unit.stemBottomY);
+            unit.headGroup.position.set(
+              unit.headTargetPos.x * stemT,
+              tipY,
+              unit.headTargetPos.z * stemT,
+            );
+            unit.headGroup.visible = headT > 0.015;
+            unit.headGroup.scale.setScalar(Math.max(0.05, headT));
+            unit.headGroup.rotation.y = (1 - headT) * 0.5;
+          } else {
+            // Video 3 & 6: flowers open gracefully in spiral wave ABOVE the wrap collar!
+            const flowerStart = isWrappedBouquet ? 0.36 : 0.04;
+            const flowerSpan = 1 - flowerStart;
+            const normalizedBloom = clamp01((globalBloom - flowerStart) / flowerSpan);
+
+            let localT = normalizedBloom;
+            if (effective.bloomStyle === 'sequential') {
+              localT = clamp01((normalizedBloom - unit.bloomOrder * 0.56) / 0.44);
+            } else if (effective.bloomStyle === 'spiral-wave') {
+              const order =
+                this.flowerUnits.length <= 1 ? 0 : idx / Math.max(1, this.flowerUnits.length - 1);
+              localT = clamp01((normalizedBloom - order * 0.58) / 0.42);
+            }
+
+            const eased = easeOutCubic(localT);
+            unit.group.visible = eased > 0.02;
+            if (!unit.group.visible) continue;
+
+            if (!isWrappedBouquet) {
+              // Solo stem without stem-growth: smooth upward stem emergence + flower unfurl
+              const soloStemT = easeOutCubic(clamp01(globalBloom / 0.42));
+              const soloHeadT = easeOutCubic(clamp01((globalBloom - 0.24) / 0.68));
+              unit.group.scale.setScalar(1);
+              unit.stemGroup.scale.set(1, Math.max(0.02, soloStemT), 1);
+              const tipY =
+                unit.stemBottomY + soloStemT * (unit.headTargetPos.y - unit.stemBottomY);
+              unit.headGroup.position.set(
+                unit.headTargetPos.x * soloStemT,
+                tipY,
+                unit.headTargetPos.z * soloStemT,
+              );
+              unit.headGroup.visible = soloHeadT > 0.02;
+              unit.headGroup.scale.setScalar(Math.max(0.04, soloHeadT));
+              unit.headGroup.rotation.y = (1 - soloHeadT) * 0.52;
+            } else {
+              unit.group.scale.setScalar(Math.max(0.04, eased));
+              unit.headGroup.rotation.y = (1 - eased) * 0.42;
+            }
+          }
+
+          const slow = Math.sin(t * 0.52 + unit.swayPhase) * 0.62;
+          const quick = Math.sin(t * 1.35 + unit.swayPhase * 1.7) * 0.28;
+          const sway = (slow + quick) * swayStrength;
+          unit.group.rotation.x = unit.baseRotX + sway * 0.6;
+          unit.group.rotation.z = unit.baseRotZ + sway;
         }
-
-        const slow = Math.sin(t * 0.52 + unit.swayPhase) * 0.62;
-        const quick = Math.sin(t * 1.35 + unit.swayPhase * 1.7) * 0.28;
-        const sway = (slow + quick) * swayStrength;
-        unit.group.rotation.x = unit.baseRotX + sway * 0.6;
-        unit.group.rotation.z = unit.baseRotZ + sway;
-      }
-
-      if (this.wrapGroup !== null) {
-        const wrapS = easeOutCubic(clamp01(globalBloom * 1.5));
-        this.wrapGroup.visible = wrapS > 0.02;
-        this.wrapGroup.scale.setScalar(Math.max(0.05, wrapS));
-      }
-      if (this.ribbonGroup !== null) {
-        const ribS = easeOutCubic(clamp01((globalBloom - 0.1) * 1.6));
-        this.ribbonGroup.visible = ribS > 0.02;
-        this.ribbonGroup.scale.setScalar(Math.max(0.05, ribS));
       }
     }
 
@@ -1144,26 +1403,41 @@ export class GiftSceneRenderer {
     this.starfieldLayer?.update(t, 1);
     this.heartConstellationLayer?.update(t, showBotanical ? globalBloom : 0.2);
 
-    // Update morphing vortex sparks (Videos 1 & 2 transition)
+    // 3. Seamless Envelope-to-Vortex-to-Bouquet Particle Morphing (Videos 1 & 2!)
     if (this.vortexPoints !== null) {
       const mat = this.vortexPoints.material as THREE.PointsMaterial;
+      const m = snapshot.morphProgress;
       const vortexAlpha =
-        snapshot.stage === 'morphing' ? Math.sin(snapshot.morphProgress * Math.PI) : 0;
+        snapshot.stage === 'morphing'
+          ? Math.sin(clamp01(m) * Math.PI)
+          : 0;
       this.vortexPoints.visible = vortexAlpha > 0.02;
       if (this.vortexPoints.visible) {
-        mat.opacity = vortexAlpha * 0.96;
+        mat.opacity = clamp01(vortexAlpha * 1.25) * 0.96;
         const posAttr = this.vortexPoints.geometry.getAttribute('position');
         const arr = posAttr.array as Float32Array;
         const count = this.vortexBaseAngles.length;
+        // Phase 1 (0..0.45): erupt from envelope rectangle into swirling funnel
+        // Phase 2 (0.45..1.0): tighten smoothly into emerging bouquet/rose column!
+        const liftT = easeInOutCubic(clamp01(m / 0.55));
+        const gatherT = easeInOutCubic(clamp01((m - 0.55) / 0.45));
+        const funnelRadiusScale = (1 - gatherT * 0.72) * (0.35 + 0.65 * vortexAlpha);
+
         for (let i = 0; i < count; i += 1) {
+          const ox = this.vortexOriginX[i] ?? 0;
+          const oy = this.vortexOriginY[i] ?? 0;
           const baseA = this.vortexBaseAngles[i] ?? 0;
           const baseR = this.vortexBaseRadii[i] ?? 0.5;
           const baseY = this.vortexBaseY[i] ?? 0;
-          const swirl = baseA + t * 2.5 + snapshot.morphProgress * 5.6;
-          const pinch = 0.26 + 0.74 * vortexAlpha;
-          arr[i * 3] = Math.cos(swirl) * baseR * pinch;
-          arr[i * 3 + 1] = baseY + Math.sin(t * 2 + baseA) * 0.16;
-          arr[i * 3 + 2] = Math.sin(swirl) * baseR * pinch;
+
+          const swirl = baseA + t * 2.2 + m * 6.4;
+          const vx = Math.cos(swirl) * baseR * funnelRadiusScale;
+          const vy = baseY + Math.sin(t * 2.1 + baseA) * 0.14;
+          const vz = Math.sin(swirl) * baseR * funnelRadiusScale;
+
+          arr[i * 3] = ox + (vx - ox) * liftT;
+          arr[i * 3 + 1] = oy + (vy - oy) * liftT;
+          arr[i * 3 + 2] = 0.04 + (vz - 0.04) * liftT;
         }
         posAttr.needsUpdate = true;
       }
@@ -1198,14 +1472,24 @@ export class GiftSceneRenderer {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(this.webglRenderer.domElement, 0, 0, cw, ch);
 
-    const projected = this.tagAnchorWorld
+    const projectedTag = this.tagAnchorWorld
       .clone()
       .add(new THREE.Vector3(0, this.currentInput.visual.showLiveCode ? 0.34 : 0.04, 0))
       .project(this.camera);
     const tagScreenPos: readonly [number, number] = [
-      (projected.x * 0.5 + 0.5) * this.width,
-      (-projected.y * 0.5 + 0.5) * this.height,
+      (projectedTag.x * 0.5 + 0.5) * this.width,
+      (-projectedTag.y * 0.5 + 0.5) * this.height,
     ];
+
+    let envelopeLipScreenY: number | null = null;
+    if (this.envelopeBuilt !== null && showEnvelope) {
+      const lipWorld = new THREE.Vector3(
+        0,
+        this.envelopeBuilt.group.position.y + this.envelopeBuilt.envelopeLipLocalY * this.envelopeBuilt.group.scale.y,
+        0.05,
+      ).project(this.camera);
+      envelopeLipScreenY = (-lipWorld.y * 0.5 + 0.5) * this.height;
+    }
 
     ctx.setTransform(this.maxPixelRatio, 0, 0, this.maxPixelRatio, 0, 0);
     renderSceneOverlay({
@@ -1215,6 +1499,7 @@ export class GiftSceneRenderer {
       input: this.currentInput,
       snapshot,
       tagScreenPos,
+      envelopeLipScreenY,
     });
   }
 }

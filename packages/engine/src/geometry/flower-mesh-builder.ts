@@ -25,6 +25,8 @@ export interface BuiltFlowerMesh {
   readonly stemGroup: THREE.Group;
   readonly bloomOrder: number;
   readonly swayPhase: number;
+  readonly stemBottomY: number;
+  readonly headTargetPos: THREE.Vector3;
 }
 
 interface PetalSurfaceParams {
@@ -1323,6 +1325,9 @@ export function buildFlowerMesh(options: BuildFlowerMeshOptions): BuiltFlowerMes
     return new THREE.Vector3(curveX, y, curveZ);
   };
 
+  // Anchor stemGroup at exact ground base (stemBottomY) so stem-growth rises strictly upward from the ground!
+  stemGroup.position.set(0, stemBottomY, 0);
+
   if (stemIncluded) {
     const stemBuilder = new IndexedMeshBuilder();
     const isWoody = form === 'blossom-branch';
@@ -1333,7 +1338,8 @@ export function buildFlowerMesh(options: BuildFlowerMeshOptions): BuiltFlowerMes
     const segs = 14;
     for (let i = 0; i <= segs; i += 1) {
       const t = i / segs;
-      pts.push(stemPoint(t));
+      const p = stemPoint(t);
+      pts.push(new THREE.Vector3(p.x, p.y - stemBottomY, p.z));
       radii.push(((isWoody ? 0.042 : 0.036) - t * 0.009) * scale);
     }
     stemBuilder.addTaperedTube(
@@ -1349,8 +1355,8 @@ export function buildFlowerMesh(options: BuildFlowerMeshOptions): BuiltFlowerMes
         const sp = stemPoint(t);
         const side = t === 0.44 || t === 0.78 ? -1 : 1;
         const thornPts = [
-          new THREE.Vector3(sp.x, sp.y, sp.z),
-          new THREE.Vector3(sp.x + side * 0.088 * scale, sp.y - 0.035 * scale, sp.z),
+          new THREE.Vector3(sp.x, sp.y - stemBottomY, sp.z),
+          new THREE.Vector3(sp.x + side * 0.088 * scale, sp.y - stemBottomY - 0.035 * scale, sp.z),
         ];
         stemBuilder.addTaperedTube(
           thornPts,
@@ -1364,7 +1370,8 @@ export function buildFlowerMesh(options: BuildFlowerMeshOptions): BuiltFlowerMes
 
     for (let pair = 0; pair < spec.leafPairs; pair += 1) {
       const t = 0.22 + (pair / Math.max(1, spec.leafPairs)) * 0.48;
-      const origin = stemPoint(t);
+      const rawOrigin = stemPoint(t);
+      const origin = new THREE.Vector3(rawOrigin.x, rawOrigin.y - stemBottomY, rawOrigin.z);
       const yaw = pair * 1.15 + 0.28;
       if (form === 'rosette' && spec.leafShape === 'serrated') {
         addCompoundRoseLeaf(stemBuilder, palette, origin, -1, yaw, scale * (0.95 - pair * 0.08));
@@ -1545,5 +1552,7 @@ export function buildFlowerMesh(options: BuildFlowerMeshOptions): BuiltFlowerMes
     stemGroup,
     bloomOrder,
     swayPhase: rng() * Math.PI * 2,
+    stemBottomY,
+    headTargetPos: headAnchor.clone(),
   };
 }

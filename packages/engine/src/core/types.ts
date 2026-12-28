@@ -57,8 +57,10 @@ export interface TimelineSnapshot {
   readonly progress: number;
   readonly stage: SceneStage;
   readonly stageProgress: number;
+  readonly sealBreakProgress?: number;
   readonly envelopeOpenProgress: number;
   readonly letterRiseProgress: number;
+  readonly letterFadeAlpha?: number;
   readonly activePageIndex: number;
   readonly visiblePageText: string;
   readonly showOpeningLine: boolean;

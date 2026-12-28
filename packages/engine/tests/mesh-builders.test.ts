@@ -116,7 +116,7 @@ describe('3D lit botanical & scene mesh builders', () => {
     }
   });
 
-  it('builds valid 3D envelopes for all 4 seal emblems', () => {
+  it('builds valid 3D envelopes with split left/right wax seals for all 4 emblems', () => {
     for (const sealAsset of seals) {
       const seal: SealConfig = sealAsset.config;
       const built = buildEnvelopeMesh({
@@ -125,7 +125,10 @@ describe('3D lit botanical & scene mesh builders', () => {
         seed: 7,
       });
       assertValidObjectTree(built.group, `envelope-mesh:${sealAsset.slug}`);
-      expect(built.materials.length).toBeGreaterThanOrEqual(4);
+      expect(built.materials.length).toBeGreaterThanOrEqual(3);
+      expect(built.sealMaterials.length).toBe(2);
+      expect(built.sealLeft.children.length).toBeGreaterThan(0);
+      expect(built.sealRight.children.length).toBeGreaterThan(0);
       disposeObjectTree(built.group);
     }
   });
@@ -217,5 +220,40 @@ describe('3D lit botanical & scene mesh builders', () => {
     expect(effective.butterflyMode).toBe('morpho-solo');
     expect(effective.heartConstellation).toBe(true);
     expect(effective.animationSpeed).toBe(1.5);
+
+    // Verify scrubbing forward/backward after opening seal NEVER freezes
+    const withLetter = requireItem(
+      templates.find((t) => t.slug === 'bouquet-with-letter'),
+      'bouquet-with-letter',
+    ).config;
+    const held = evaluateTimeline({
+      elapsedSeconds: 10,
+      sceneTemplate: withLetter,
+      letter,
+      glyphCount: 5000,
+      waitForSealInteraction: true,
+      sealOpenedAtSeconds: null,
+    });
+    expect(held.stage).toBe('sealed');
+
+    const scrubbedMid = evaluateTimeline({
+      elapsedSeconds: 12,
+      sceneTemplate: withLetter,
+      letter,
+      glyphCount: 5000,
+      waitForSealInteraction: true,
+      sealOpenedAtSeconds: 0,
+    });
+    const scrubbedLate = evaluateTimeline({
+      elapsedSeconds: 22,
+      sceneTemplate: withLetter,
+      letter,
+      glyphCount: 5000,
+      waitForSealInteraction: true,
+      sealOpenedAtSeconds: 0,
+    });
+    expect(scrubbedMid.elapsedSeconds).toBeCloseTo(12, 1);
+    expect(scrubbedLate.elapsedSeconds).toBeCloseTo(22, 1);
+    expect(scrubbedLate.stage === 'blooming' || scrubbedLate.stage === 'bloomed').toBe(true);
   });
 });

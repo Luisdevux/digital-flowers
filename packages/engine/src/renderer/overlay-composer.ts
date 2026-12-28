@@ -9,6 +9,7 @@ export interface OverlayRenderOptions {
   readonly input: GiftSceneInput;
   readonly snapshot: TimelineSnapshot;
   readonly tagScreenPos: readonly [number, number] | null;
+  readonly envelopeLipScreenY?: number | null;
 }
 
 function wrapText(
@@ -64,7 +65,7 @@ function drawRoundedRect(
 }
 
 export function renderSceneOverlay(options: OverlayRenderOptions): void {
-  const { ctx, width, height, input, snapshot, tagScreenPos } = options;
+  const { ctx, width, height, input, snapshot, tagScreenPos, envelopeLipScreenY } = options;
   const minSide = Math.min(width, height);
   const textColor = input.visualPalette.text;
   const accentColor = input.visualPalette.highlight;
@@ -83,10 +84,10 @@ export function renderSceneOverlay(options: OverlayRenderOptions): void {
       snapshot.stage === 'bloomed'
         ? 1
         : snapshot.showClosingLine
-          ? clamp01((snapshot.stageProgress - 0.7) / 0.25)
+          ? clamp01((snapshot.stageProgress - 0.72) / 0.25)
           : snapshot.stage === 'sealed'
-            ? 0.92
-            : 1 - clamp01((snapshot.stageProgress - 0.35) / 0.3);
+            ? 0.94
+            : 1 - clamp01((snapshot.stageProgress - 0.35) / 0.35);
 
     const fontSize = Math.max(13, Math.round(minSide * 0.036));
     ctx.globalAlpha = fadeIn;
@@ -101,7 +102,7 @@ export function renderSceneOverlay(options: OverlayRenderOptions): void {
     ctx.shadowBlur = 0;
   }
 
-  // Hanging gift tag anchored to ribbon only on wrapped bouquets
+  // Hanging gift tag appears smoothly ONLY after satin ribbon ties around waist (bloomProgress > 0.54)
   const tagText = input.tagText;
   const wrapActive =
     (input.visual.animations?.wrapEnabled ?? input.sceneTemplate.wrapEnabled ?? true) &&
@@ -113,16 +114,16 @@ export function renderSceneOverlay(options: OverlayRenderOptions): void {
     tagText.length > 0 &&
     tagScreenPos !== null &&
     (snapshot.stage === 'blooming' || snapshot.stage === 'bloomed') &&
-    snapshot.bloomProgress > 0.25;
+    snapshot.bloomProgress > 0.54;
 
   if (showTag) {
     const [tx, ty] = tagScreenPos;
-    const tagAlpha = clamp01((snapshot.bloomProgress - 0.25) / 0.35);
+    const tagAlpha = clamp01((snapshot.bloomProgress - 0.54) / 0.22);
     const fontSize = Math.max(10, Math.round(minSide * 0.024));
     ctx.save();
     ctx.globalAlpha = tagAlpha;
     ctx.translate(tx, ty);
-    ctx.rotate(0.18);
+    ctx.rotate(0.18 + (1 - tagAlpha) * 0.25);
     ctx.font = `500 ${fontSize}px "${input.glyphSet.fontFamily}", ui-monospace, monospace`;
     const padX = fontSize * 0.9;
     const tagW = Math.max(fontSize * 4.5, ctx.measureText(tagText).width + padX * 2);
@@ -134,7 +135,6 @@ export function renderSceneOverlay(options: OverlayRenderOptions): void {
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    // Small tag eyelet
     ctx.beginPath();
     ctx.arc(fontSize * 0.55, 0, fontSize * 0.18, 0, Math.PI * 2);
     ctx.strokeStyle = 'rgba(245, 236, 232, 0.7)';
@@ -147,52 +147,72 @@ export function renderSceneOverlay(options: OverlayRenderOptions): void {
     ctx.restore();
   }
 
-  // Cream letter card sliding up during reading stage
-  if (snapshot.stage === 'reading' && snapshot.letterRiseProgress > 0.02) {
-    const cardW =
-      width < 480 ? width * 0.88 : Math.min(width * 0.76, minSide * 0.78);
-    const cardH = Math.min(height * 0.42, Math.max(180, minSide * 0.52));
+  // Cream letter card sliding cleanly OUT of the open envelope pocket during 'reading',
+  // then dissolving gracefully into glowing vortex embers at the start of 'morphing' (Videos 1 & 2!)
+  const letterAlpha =
+    snapshot.letterFadeAlpha ??
+    (snapshot.stage === 'reading' ? clamp01(snapshot.letterRiseProgress * 1.2) : 0);
+
+  if (letterAlpha > 0.015 && (snapshot.stage === 'reading' || snapshot.stage === 'morphing')) {
+    const cardW = width < 480 ? width * 0.82 : Math.min(width * 0.72, minSide * 0.72);
+    const cardH = Math.min(height * 0.34, Math.max(160, minSide * 0.42));
     const cardX = (width - cardW) * 0.5;
-    const targetY = input.visual.showLiveCode ? height * 0.22 : height * 0.27;
-    const cardY = targetY + (1 - snapshot.letterRiseProgress) * height * 0.14;
+    const lipY =
+      envelopeLipScreenY !== null && envelopeLipScreenY !== undefined
+        ? Math.max(height * 0.28, Math.min(height * 0.62, envelopeLipScreenY))
+        : input.visual.showLiveCode
+          ? height * 0.46
+          : height * 0.54;
+
+    // Rests cleanly emerging right above the envelope's upper lip, rising smoothly out of the pocket!
+    const settledY = Math.max(78, lipY - cardH * 0.88);
+    const morphDriftUp = snapshot.stage === 'morphing' ? snapshot.morphProgress * 36 : 0;
+    const cardY = settledY + (1 - snapshot.letterRiseProgress) * (cardH * 0.68) - morphDriftUp;
 
     ctx.save();
-    ctx.globalAlpha = clamp01(snapshot.letterRiseProgress * 1.2);
+    // Clip bottom edge at the envelope pocket lip while rising so the paper physically emerges from INSIDE!
+    if (snapshot.stage === 'reading' && snapshot.letterRiseProgress < 0.96) {
+      ctx.beginPath();
+      ctx.rect(0, 0, width, lipY + 6);
+      ctx.clip();
+    }
+
+    ctx.globalAlpha = letterAlpha;
     ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
     ctx.shadowBlur = 24;
     drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 8);
-    ctx.fillStyle = '#f4ede1';
+    ctx.fillStyle = '#f5eee2';
     ctx.fill();
     ctx.shadowBlur = 0;
 
-    ctx.strokeStyle = '#d8cbb7';
+    ctx.strokeStyle = '#d7cab6';
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
     const padding = cardW * 0.08;
-    const fontSize = Math.max(14, Math.round(minSide * 0.038));
+    const fontSize = Math.max(13, Math.round(minSide * 0.036));
     ctx.font = `400 ${fontSize}px Georgia, "Times New Roman", serif`;
     ctx.fillStyle = '#2c2224';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
 
-    const showCursor = Math.floor(snapshot.elapsedSeconds * 2.4) % 2 === 0;
+    const showCursor =
+      snapshot.stage === 'reading' && Math.floor(snapshot.elapsedSeconds * 2.4) % 2 === 0;
     const displayText = snapshot.visiblePageText + (showCursor ? '|' : '');
     const wrapped = wrapText(ctx, displayText, cardW - padding * 2);
     const lineHeight = fontSize * 1.48;
-    const maxLines = Math.max(1, Math.floor((cardH - padding * 2.4) / lineHeight));
+    const maxLines = Math.max(1, Math.floor((cardH - padding * 2.3) / lineHeight));
 
     for (let i = 0; i < Math.min(wrapped.length, maxLines); i += 1) {
       ctx.fillText(wrapped[i] ?? '', cardX + padding, cardY + padding + i * lineHeight);
     }
 
-    // Signature on last page once fully typed
     const isLastPage = snapshot.activePageIndex >= input.letter.pages.length - 1;
     if (
       isLastPage &&
       input.letter.signature !== undefined &&
       input.letter.signature.length > 0 &&
-      snapshot.stageProgress > 0.72
+      (snapshot.stage === 'morphing' || snapshot.stageProgress > 0.72)
     ) {
       ctx.textAlign = 'right';
       ctx.font = `italic ${Math.round(fontSize * 0.92)}px Georgia, "Times New Roman", serif`;
@@ -200,7 +220,7 @@ export function renderSceneOverlay(options: OverlayRenderOptions): void {
       ctx.fillText(
         `— ${input.letter.signature}`,
         cardX + cardW - padding,
-        cardY + cardH - padding * 0.95,
+        cardY + cardH - padding * 0.92,
       );
     }
     ctx.restore();
@@ -218,7 +238,6 @@ export function renderSceneOverlay(options: OverlayRenderOptions): void {
     ctx.fillStyle = 'rgba(6, 5, 8, 0.88)';
     ctx.fillRect(0, panelY, width, panelH);
 
-    // Top divider
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -231,9 +250,7 @@ export function renderSceneOverlay(options: OverlayRenderOptions): void {
     ctx.textBaseline = 'middle';
 
     const statusText =
-      width < 440
-        ? `● ${snapshot.stage}`
-        : `● running · ${codeView.statusLine}`;
+      width < 440 ? `● ${snapshot.stage}` : `● running · ${codeView.statusLine}`;
     const statusWidth = ctx.measureText(statusText).width;
     const maxFileWidth = Math.max(60, width - padX * 2 - statusWidth - 14);
 
