@@ -1706,17 +1706,33 @@ export function AtelierPage({ user, onLogout }: AtelierPageProps) {
 
                       {draft.music.previewUrl ? (
                         <div className="space-y-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setShowSpotifyWidget((prev) => !prev);
-                            }}
-                            className="w-full rounded-lg border border-[#2c2026] bg-[#120b10] py-1.5 text-[11px] text-[#b89fa7] transition hover:border-[#1db954]/50 hover:text-[#86efac]"
-                          >
-                            {showSpotifyWidget
-                              ? 'Ocultar widget do Spotify'
-                              : 'Abrir widget oficial do Spotify (opcional)'}
-                          </button>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowSpotifyWidget((prev) => !prev);
+                              }}
+                              className="rounded-lg border border-[#2c2026] bg-[#120b10] px-2 py-1.5 text-[10px] text-[#b89fa7] transition hover:border-[#1db954]/50 hover:text-[#86efac]"
+                            >
+                              {showSpotifyWidget ? 'Ocultar widget Spotify' : 'Ver widget Spotify'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (draft.music === null || draft.music === undefined) return;
+                                const { previewUrl: _removed, ...rest } = draft.music;
+                                setDraft({
+                                  ...draft,
+                                  music: { ...rest, useOfficialEmbedOnly: true },
+                                });
+                                showToast('Usando player oficial do Spotify para esta faixa.');
+                              }}
+                              title="Usar apenas o player oficial do Spotify no presente"
+                              className="rounded-lg border border-[#2c2026] bg-[#120b10] px-2 py-1.5 text-[10px] text-[#b89fa7] transition hover:border-[#e8436d]/60 hover:text-[#ffb3c6]"
+                            >
+                              Usar player Spotify
+                            </button>
+                          </div>
                           {showSpotifyWidget && (
                             <SpotifyEmbed
                               trackId={draft.music.trackId}

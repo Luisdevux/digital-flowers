@@ -118,11 +118,11 @@ export function computeTimelineSchedule(
 
   const weights: Record<SceneStage, number> = {
     sealed: 2.0,
-    opening: 2.4,
+    opening: 2.0,
     reading: minReadingSeconds,
     morphing: 2.8,
-    blooming: 6.2,
-    bloomed: 4.5,
+    blooming: 8.4,
+    bloomed: 12.8,
   };
 
   const rawTotal = stages.reduce((sum, stage) => sum + weights[stage], 0);

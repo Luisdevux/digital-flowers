@@ -166,6 +166,8 @@ export class GiftSceneRenderer {
   private effectiveConfig: EffectiveSceneConfig | null = null;
   private aspectPreset: GiftAspectPreset = '9:16';
   private elapsedSeconds = 0;
+  /** Unclamped living world clock so butterflies, falling petals, fireflies, breeze & camera NEVER freeze! */
+  private ambientTimeSeconds = 0;
   private sealOpened = false;
   private playing = false;
   private lastFrameMs = 0;
@@ -300,6 +302,7 @@ export class GiftSceneRenderer {
     if (this.waitForSealInteraction === enabled) return;
     this.waitForSealInteraction = enabled;
     this.elapsedSeconds = 0;
+    this.ambientTimeSeconds = 0;
     this.sealOpened = false;
     if (this.currentInput !== null) {
       this.emitAndRender();
@@ -311,6 +314,7 @@ export class GiftSceneRenderer {
     this.effectiveConfig = resolveEffectiveSceneConfig(input.sceneTemplate, input.visual);
     this.aspectPreset = input.visual.aspectPreset;
     this.elapsedSeconds = 0;
+    this.ambientTimeSeconds = 0;
     this.sealOpened = false;
 
     if (this.scene !== null) {
@@ -454,6 +458,7 @@ export class GiftSceneRenderer {
 
   reset(): void {
     this.elapsedSeconds = 0;
+    this.ambientTimeSeconds = 0;
     this.sealOpened = false;
     this.emitAndRender();
   }
@@ -464,6 +469,7 @@ export class GiftSceneRenderer {
   seek(seconds: number): void {
     const safeSec = Math.max(0, seconds);
     this.elapsedSeconds = safeSec;
+    this.ambientTimeSeconds = safeSec;
     if (this.currentInput !== null) {
       const schedule = computeTimelineSchedule(
         this.currentInput.sceneTemplate,
@@ -1070,7 +1076,11 @@ export class GiftSceneRenderer {
       this.lastFrameMs = now;
       const speed = this.effectiveConfig?.animationSpeed ?? 1.0;
 
-      // Hold clock gracefully on sealed envelope while waiting for tap; otherwise advance smoothly
+      // Living world clock ALWAYS ticks smoothly while playing so butterflies, petals, fireflies,
+      // starfield, flower breeze & camera NEVER freeze even long after the story reaches 'bloomed'!
+      this.ambientTimeSeconds += dt * speed;
+
+      // Hold story timeline on sealed envelope while waiting for tap; otherwise advance smoothly
       const holdingSeal =
         this.waitForSealInteraction &&
         !this.sealOpened &&
@@ -1117,7 +1127,8 @@ export class GiftSceneRenderer {
       resolveEffectiveSceneConfig(this.currentInput.sceneTemplate, this.currentInput.visual);
     const snapshot = this.snapshot ?? this.computeSnapshot();
     this.snapshot = snapshot;
-    const t = snapshot.elapsedSeconds;
+    // Use unclamped living clock for all continuous motion (butterflies, petals, fireflies, breeze, camera, shimmer)
+    const t = Math.max(snapshot.elapsedSeconds, this.ambientTimeSeconds);
 
     this.azimuth += (this.targetAzimuth - this.azimuth) * 0.14;
     this.polar += (this.targetPolar - this.polar) * 0.14;
@@ -1157,17 +1168,17 @@ export class GiftSceneRenderer {
     const choreography = effective.cameraChoreography;
     if (!this.userInteracted && camBlend > 0.5 && !this.autoRotate) {
       if (choreography === 'macro-closeup' && snapshot.stage === 'bloomed') {
-        const macroWave =
-          0.5 + 0.5 * Math.sin(snapshot.stageProgress * Math.PI * 2 - Math.PI * 0.5);
+        // Continuous breathing macro dolly-in/out using live clock t so it never freezes after bloomed!
+        const macroWave = 0.5 + 0.5 * Math.sin(t * 0.52 - Math.PI * 0.5);
         radius *= 1.0 - macroWave * 0.34;
         camAz += Math.sin(t * 0.45) * 0.28;
         camPol += macroWave * 0.18;
         target.y += macroWave * 0.42;
       } else if (choreography === 'turntable-360') {
-        camAz += t * 0.38;
+        camAz += t * 0.34;
       } else if (choreography === 'dramatic-rise') {
         const riseT = clamp01(snapshot.bloomProgress);
-        camPol = -0.22 + riseT * 0.48;
+        camPol = -0.22 + riseT * 0.48 + (snapshot.stage === 'bloomed' ? Math.sin(t * 0.35) * 0.04 : 0);
         radius *= 1.18 - riseT * 0.18;
         camAz += Math.sin(t * 0.32) * 0.22;
       } else if (choreography === 'gentle-sway') {

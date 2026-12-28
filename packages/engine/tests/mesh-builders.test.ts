@@ -161,6 +161,9 @@ describe('3D lit botanical & scene mesh builders', () => {
       expect(layer.group.visible).toBe(false);
       layer.update(2.4, 1);
       expect(layer.group.visible).toBe(true);
+      // Verify living atmosphere layers continue updating cleanly long after timeline ends (t = 120s+)
+      layer.update(120, 1);
+      expect(layer.group.visible).toBe(true);
       disposeObjectTree(layer.group);
     }
   });

@@ -885,7 +885,7 @@ export const DEFAULT_CATALOG_ASSETS: readonly CatalogAsset[] = [
     schemaVersion: 1,
     config: {
       stages: ['sealed', 'opening', 'reading', 'morphing', 'blooming', 'bloomed'],
-      defaultDurationSeconds: 18,
+      defaultDurationSeconds: 30,
       supportsBouquet: false,
       supportsLetter: true,
       defaultAspectPreset: '9:16',
@@ -909,7 +909,7 @@ export const DEFAULT_CATALOG_ASSETS: readonly CatalogAsset[] = [
     schemaVersion: 1,
     config: {
       stages: ['blooming', 'bloomed'],
-      defaultDurationSeconds: 16,
+      defaultDurationSeconds: 28,
       supportsBouquet: true,
       supportsLetter: false,
       defaultAspectPreset: '9:16',
@@ -933,7 +933,7 @@ export const DEFAULT_CATALOG_ASSETS: readonly CatalogAsset[] = [
     schemaVersion: 1,
     config: {
       stages: ['sealed', 'opening', 'reading', 'morphing', 'blooming', 'bloomed'],
-      defaultDurationSeconds: 26,
+      defaultDurationSeconds: 38,
       supportsBouquet: true,
       supportsLetter: true,
       defaultAspectPreset: '9:16',
@@ -957,7 +957,7 @@ export const DEFAULT_CATALOG_ASSETS: readonly CatalogAsset[] = [
     schemaVersion: 1,
     config: {
       stages: ['blooming', 'bloomed'],
-      defaultDurationSeconds: 18,
+      defaultDurationSeconds: 28,
       supportsBouquet: true,
       supportsLetter: false,
       defaultAspectPreset: '9:16',
@@ -983,7 +983,7 @@ export const DEFAULT_CATALOG_ASSETS: readonly CatalogAsset[] = [
     schemaVersion: 1,
     config: {
       stages: ['blooming', 'bloomed'],
-      defaultDurationSeconds: 18,
+      defaultDurationSeconds: 30,
       supportsBouquet: true,
       supportsLetter: false,
       defaultAspectPreset: '9:16',
@@ -1007,7 +1007,7 @@ export const DEFAULT_CATALOG_ASSETS: readonly CatalogAsset[] = [
     schemaVersion: 1,
     config: {
       stages: ['blooming', 'bloomed'],
-      defaultDurationSeconds: 20,
+      defaultDurationSeconds: 32,
       supportsBouquet: true,
       supportsLetter: false,
       defaultAspectPreset: '9:16',
@@ -1031,7 +1031,7 @@ export const DEFAULT_CATALOG_ASSETS: readonly CatalogAsset[] = [
     schemaVersion: 1,
     config: {
       stages: ['sealed', 'opening', 'reading', 'morphing', 'blooming', 'bloomed'],
-      defaultDurationSeconds: 26,
+      defaultDurationSeconds: 40,
       supportsBouquet: true,
       supportsLetter: true,
       defaultAspectPreset: '9:16',
@@ -1056,7 +1056,7 @@ export const DEFAULT_CATALOG_ASSETS: readonly CatalogAsset[] = [
     schemaVersion: 1,
     config: {
       stages: ['blooming', 'bloomed'],
-      defaultDurationSeconds: 20,
+      defaultDurationSeconds: 32,
       supportsBouquet: true,
       supportsLetter: false,
       defaultAspectPreset: '9:16',

@@ -5,6 +5,7 @@ import { AppError, NotFoundError } from './errors.js';
 const SPOTIFY_TOKEN_URL = 'https://accounts.spotify.com/api/token';
 const SPOTIFY_SEARCH_URL = 'https://api.spotify.com/v1/search';
 const SPOTIFY_TRACK_URL = 'https://api.spotify.com/v1/tracks';
+const SPOTIFY_EMBED_URL = 'https://open.spotify.com/embed/track';
 const SPOTIFY_OEMBED_URL = 'https://open.spotify.com/oembed';
 const ITUNES_SEARCH_URL = 'https://itunes.apple.com/search';
 const DEEZER_SEARCH_URL = 'https://api.deezer.com/search';
@@ -13,6 +14,36 @@ const PREVIEW_TIMEOUT_MS = 2800;
 const TOKEN_SAFETY_BUFFER_MS = 60_000;
 const PREVIEW_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const MAX_PREVIEW_CACHE = 300;
+
+const VARIANT_MODIFIER_KEYWORDS: readonly string[] = [
+  'sped up',
+  'speed up',
+  'slowed',
+  'reverb',
+  'remix',
+  'nightcore',
+  'karaoke',
+  'instrumental',
+  'cover',
+  'tribute',
+  'lullaby',
+  'piano version',
+  'music box',
+  'acoustic',
+  'live',
+  '8d',
+  'lo-fi',
+  'lofi',
+  'mashup',
+  'medley',
+  'bootleg',
+  'parody',
+  'ringtone',
+  'orchestral',
+  'symphonic',
+  '8-bit',
+  '8bit',
+];
 
 interface CachedToken {
   readonly accessToken: string;
@@ -114,27 +145,102 @@ function normalizeMatchText(text: string): string {
     .trim();
 }
 
-function scoreMatch(
+function normalizeRawForVariants(text: string): string {
+  return ` ${text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()} `;
+}
+
+function hasUnrequestedVariant(
   candidateTitle: string,
   candidateArtist: string,
   targetTitle: string,
   targetArtist: string,
+): boolean {
+  const candRaw = normalizeRawForVariants(`${candidateTitle} ${candidateArtist}`);
+  const targetRaw = normalizeRawForVariants(`${targetTitle} ${targetArtist}`);
+  for (const kw of VARIANT_MODIFIER_KEYWORDS) {
+    const token = ` ${kw} `;
+    if (candRaw.includes(token) && !targetRaw.includes(token)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function scoreStrictMatch(
+  candidateTitle: string,
+  candidateArtist: string,
+  targetTitle: string,
+  targetArtist: string,
+  candidateDurationSec?: number,
+  targetDurationSec?: number,
 ): number {
+  // Never accept sped-up, slowed, remix, karaoke, cover, instrumental, live or acoustic variants unless requested!
+  if (hasUnrequestedVariant(candidateTitle, candidateArtist, targetTitle, targetArtist)) {
+    return -100;
+  }
+
+  // Cross-check track duration when known so remixes, edits and wrong versions are rejected!
+  if (
+    targetDurationSec !== undefined &&
+    targetDurationSec > 15 &&
+    candidateDurationSec !== undefined &&
+    candidateDurationSec > 15
+  ) {
+    const tolerance = Math.max(10, Math.round(targetDurationSec * 0.08));
+    if (Math.abs(candidateDurationSec - targetDurationSec) > tolerance) {
+      return -100;
+    }
+  }
+
   const cTitle = normalizeMatchText(candidateTitle);
   const cArtist = normalizeMatchText(candidateArtist);
   const tTitle = normalizeMatchText(targetTitle);
-  const tArtist = normalizeMatchText(targetArtist);
-  let score = 0;
+  const targetArtists = targetArtist
+    .split(',')
+    .map((part) => normalizeMatchText(part))
+    .filter((part) => part.length > 0 && part !== 'spotify' && part !== 'unknown artist');
 
-  if (cTitle === tTitle) score += 6;
-  else if (cTitle.includes(tTitle) || tTitle.includes(cTitle)) score += 3;
-
-  const primaryArtist = tArtist.split(',')[0]?.trim() ?? tArtist;
-  if (primaryArtist.length > 0) {
-    if (cArtist === primaryArtist) score += 5;
-    else if (cArtist.includes(primaryArtist) || primaryArtist.includes(cArtist)) score += 3;
+  if (cTitle.length === 0 || tTitle.length === 0 || targetArtists.length === 0) {
+    return -100;
   }
-  return score;
+
+  let titleScore = 0;
+  if (cTitle === tTitle) {
+    titleScore = 6;
+  } else {
+    const cWords = cTitle.split(' ');
+    const tWords = tTitle.split(' ');
+    const allTargetInCandidate = tWords.every((w) => cWords.includes(w));
+    const extraWords = Math.abs(cWords.length - tWords.length);
+    if (allTargetInCandidate && extraWords <= 1 && tTitle.length >= 4) {
+      titleScore = 4;
+    }
+  }
+
+  let artistScore = 0;
+  for (const tArt of targetArtists) {
+    if (cArtist === tArt) {
+      artistScore = Math.max(artistScore, 6);
+    } else if (
+      (cArtist.includes(tArt) || tArt.includes(cArtist)) &&
+      Math.min(cArtist.length, tArt.length) >= 3
+    ) {
+      artistScore = Math.max(artistScore, 4);
+    }
+  }
+
+  // STRICT IDENTITY REQUIREMENT: BOTH title AND artist MUST match (never attach another artist's song!)
+  if (titleScore < 4 || artistScore < 4) {
+    return -100;
+  }
+
+  return titleScore + artistScore;
 }
 
 export class SpotifyService {
@@ -276,15 +382,44 @@ export class SpotifyService {
   }
 
   /**
-   * Resolves a verified 30s chorus preview clip URL for guaranteed same-document HTML5 audio autoplay.
-   * Never throws: returns the original GiftMusic untouched if external preview providers fail.
+   * Resolves a strictly verified original audio preview URL for guaranteed same-document autoplay:
+   * 1) Exact Spotify `preview_url` from track payload
+   * 2) Exact Spotify official embed `p.scdn.co` preview for that exact `trackId` (100% same recording!)
+   * 3) Strictly identity-verified (title + artist + no remix/sped-up/cover + duration match) iTunes/Deezer preview
+   * Never attaches a mismatched or modified version; falls back cleanly to Spotify Embed if unverified.
    */
   async enrichMusicPreview(music: GiftMusic): Promise<GiftMusic> {
+    if (music.useOfficialEmbedOnly === true) {
+      const { previewUrl: _ignored, ...rest } = music;
+      return rest;
+    }
+
+    // Already verified official Spotify CDN audio for this exact trackId
+    if (
+      music.previewUrl !== undefined &&
+      music.previewUrl.startsWith('https://p.scdn.co/') &&
+      isAllowedAudioPreviewUrl(music.previewUrl)
+    ) {
+      return music;
+    }
+
+    // Prefer exact official Spotify embed preview for this trackId (100% same recording, even upgrading older saved gifts!)
+    const embedPreview = await this.fetchSpotifyEmbedPreviewUrl(music.trackId);
+    if (embedPreview !== null) {
+      const next = { ...music, previewUrl: embedPreview };
+      const parsed = GiftMusicSchema.safeParse(next);
+      return parsed.success ? parsed.data : music;
+    }
+
     if (music.previewUrl !== undefined && isAllowedAudioPreviewUrl(music.previewUrl)) {
       return music;
     }
 
-    const resolved = await this.resolveAudioPreview(music.title, music.artist);
+    const resolved = await this.resolveAudioPreview(
+      music.title,
+      music.artist,
+      music.durationSeconds,
+    );
     if (resolved.url === null) {
       return music;
     }
@@ -300,11 +435,60 @@ export class SpotifyService {
     return parsed.success ? parsed.data : music;
   }
 
+  private async fetchSpotifyEmbedPreviewUrl(trackId: string): Promise<string | null> {
+    const cacheKey = `embed::${trackId}`;
+    const cached = this.previewCache.get(cacheKey);
+    if (cached !== undefined && Date.now() < cached.expiresAtMs) {
+      return cached.url;
+    }
+
+    let foundUrl: string | null = null;
+    try {
+      const res = await this.fetchImpl(`${SPOTIFY_EMBED_URL}/${encodeURIComponent(trackId)}`, {
+        method: 'GET',
+        signal: AbortSignal.timeout(PREVIEW_TIMEOUT_MS),
+      });
+      if (res.ok) {
+        const html = await res.text();
+        // Match official Spotify CDN preview URL embedded for this exact trackId
+        const match = /"audioPreview"\s*:\s*\{\s*"url"\s*:\s*"(https:\/\/p\.scdn\.co\/mp3-preview\/[^"\\]+)"/.exec(
+          html,
+        );
+        const candidate = match?.[1];
+        if (candidate !== undefined && isAllowedAudioPreviewUrl(candidate)) {
+          foundUrl = candidate;
+        }
+      }
+    } catch {
+      // Fall through to strict iTunes/Deezer lookup
+    }
+
+    if (this.previewCache.size >= MAX_PREVIEW_CACHE) {
+      const oldestKey = this.previewCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.previewCache.delete(oldestKey);
+      }
+    }
+    this.previewCache.set(cacheKey, {
+      url: foundUrl,
+      expiresAtMs: Date.now() + PREVIEW_CACHE_TTL_MS,
+    });
+    return foundUrl;
+  }
+
   async resolveAudioPreview(
     title: string,
     artist: string,
+    targetDurationSeconds?: number,
   ): Promise<{ readonly url: string | null; readonly durationSeconds?: number }> {
-    const cacheKey = `${normalizeMatchText(title)}::${normalizeMatchText(artist)}`;
+    const primaryArtist =
+      artist !== 'Spotify' && artist !== 'Unknown Artist' ? (artist.split(',')[0]?.trim() ?? '') : '';
+    // Never guess from title alone without knowing the exact artist (prevents wrong-song substitutions!)
+    if (primaryArtist.length === 0) {
+      return { url: null };
+    }
+
+    const cacheKey = `${normalizeMatchText(title)}::${normalizeMatchText(artist)}::${targetDurationSeconds ?? 0}`;
     const cached = this.previewCache.get(cacheKey);
     if (cached !== undefined && Date.now() < cached.expiresAtMs) {
       return {
@@ -315,18 +499,15 @@ export class SpotifyService {
       };
     }
 
-    const primaryArtist =
-      artist !== 'Spotify' && artist !== 'Unknown Artist' ? (artist.split(',')[0]?.trim() ?? '') : '';
-    const searchTerm = primaryArtist.length > 0 ? `${title} ${primaryArtist}` : title;
-
+    const searchTerm = `${title} ${primaryArtist}`;
     let result: { url: string | null; durationSeconds?: number } = { url: null };
 
-    // 1. Apple iTunes Search API (reliable 30s high-quality AAC/M4A chorus highlight clips, zero API key)
+    // 1. Apple iTunes Search API (strictly identity-verified original track only!)
     try {
       const itunesUrl = new URL(ITUNES_SEARCH_URL);
       itunesUrl.searchParams.set('term', searchTerm);
       itunesUrl.searchParams.set('entity', 'song');
-      itunesUrl.searchParams.set('limit', '5');
+      itunesUrl.searchParams.set('limit', '8');
       const res = await this.fetchImpl(itunesUrl.toString(), {
         method: 'GET',
         signal: AbortSignal.timeout(PREVIEW_TIMEOUT_MS),
@@ -342,16 +523,25 @@ export class SpotifyService {
           if (!isAllowedAudioPreviewUrl(item.previewUrl)) continue;
           const itemTitle = typeof item.trackName === 'string' ? item.trackName : '';
           const itemArtist = typeof item.artistName === 'string' ? item.artistName : '';
-          const score = scoreMatch(itemTitle, itemArtist, title, artist);
+          const itemDuration =
+            typeof item.trackTimeMillis === 'number' && item.trackTimeMillis > 1000
+              ? Math.min(3600, Math.max(1, Math.round(item.trackTimeMillis / 1000)))
+              : undefined;
+          const score = scoreStrictMatch(
+            itemTitle,
+            itemArtist,
+            title,
+            artist,
+            itemDuration,
+            targetDurationSeconds,
+          );
           if (score > bestScore) {
             bestScore = score;
             bestUrl = item.previewUrl;
-            if (typeof item.trackTimeMillis === 'number' && item.trackTimeMillis > 1000) {
-              bestDuration = Math.min(3600, Math.max(1, Math.round(item.trackTimeMillis / 1000)));
-            }
+            bestDuration = itemDuration;
           }
         }
-        if (bestUrl !== null && bestScore >= 2) {
+        if (bestUrl !== null && bestScore >= 8) {
           result = {
             url: bestUrl,
             ...(bestDuration !== undefined ? { durationSeconds: bestDuration } : {}),
@@ -362,12 +552,12 @@ export class SpotifyService {
       // Fall through to Deezer
     }
 
-    // 2. Fallback: Deezer public search preview MP3
+    // 2. Fallback: Deezer public search preview MP3 (same strict identity & duration verification!)
     if (result.url === null) {
       try {
         const deezerUrl = new URL(DEEZER_SEARCH_URL);
-        deezerUrl.searchParams.set('q', searchTerm);
-        deezerUrl.searchParams.set('limit', '5');
+        deezerUrl.searchParams.set('q', `artist:"${primaryArtist}" track:"${title}"`);
+        deezerUrl.searchParams.set('limit', '8');
         const res = await this.fetchImpl(deezerUrl.toString(), {
           method: 'GET',
           signal: AbortSignal.timeout(PREVIEW_TIMEOUT_MS),
@@ -383,16 +573,25 @@ export class SpotifyService {
             if (!isAllowedAudioPreviewUrl(item.preview)) continue;
             const itemTitle = typeof item.title === 'string' ? item.title : '';
             const itemArtist = typeof item.artist?.name === 'string' ? item.artist.name : '';
-            const score = scoreMatch(itemTitle, itemArtist, title, artist);
+            const itemDuration =
+              typeof item.duration === 'number' && item.duration >= 1
+                ? Math.min(3600, Math.max(1, Math.round(item.duration)))
+                : undefined;
+            const score = scoreStrictMatch(
+              itemTitle,
+              itemArtist,
+              title,
+              artist,
+              itemDuration,
+              targetDurationSeconds,
+            );
             if (score > bestScore) {
               bestScore = score;
               bestUrl = item.preview;
-              if (typeof item.duration === 'number' && item.duration >= 1) {
-                bestDuration = Math.min(3600, Math.max(1, Math.round(item.duration)));
-              }
+              bestDuration = itemDuration;
             }
           }
-          if (bestUrl !== null && bestScore >= 2) {
+          if (bestUrl !== null && bestScore >= 8) {
             result = {
               url: bestUrl,
               ...(bestDuration !== undefined ? { durationSeconds: bestDuration } : {}),

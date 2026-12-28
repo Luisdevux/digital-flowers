@@ -201,5 +201,100 @@ describe('Spotify proxy integration', () => {
       expect(res.statusCode).toBe(400);
       expect(res.json().error.code).toBe('UNSAFE_INPUT');
     });
+
+    it('rejects sped-up, remix, cover and wrong-artist previews, and prefers exact Spotify embed p.scdn.co audio', async () => {
+      const { SpotifyService } = await import('../src/services/spotify.service.js');
+      const { createTestEnv } = await import('./helpers.js');
+      const env = createTestEnv('mongodb://127.0.0.1:27017/test');
+
+      // Case 1: iTunes returns sped-up, cover, wrong-artist and duration-mismatched candidates -> MUST reject all!
+      const badPreviewFetch = vi.fn<typeof fetch>((input) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.startsWith('https://open.spotify.com/embed/track/')) {
+          return Promise.resolve(new Response('<html>no audioPreview here</html>', { status: 200 }));
+        }
+        if (url.startsWith('https://itunes.apple.com/search')) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                results: [
+                  {
+                    trackName: 'Animal (Sped Up)',
+                    artistName: 'Dandelion',
+                    previewUrl: 'https://audio-ssl.itunes.apple.com/sped-up.m4a',
+                    trackTimeMillis: 150000,
+                  },
+                  {
+                    trackName: 'Animal (Remix)',
+                    artistName: 'Dandelion',
+                    previewUrl: 'https://audio-ssl.itunes.apple.com/remix.m4a',
+                    trackTimeMillis: 208000,
+                  },
+                  {
+                    trackName: 'Animal',
+                    artistName: 'Neon Trees',
+                    previewUrl: 'https://audio-ssl.itunes.apple.com/wrong-artist.m4a',
+                    trackTimeMillis: 210000,
+                  },
+                  {
+                    trackName: 'Animal',
+                    artistName: 'Dandelion',
+                    previewUrl: 'https://audio-ssl.itunes.apple.com/wrong-duration.m4a',
+                    trackTimeMillis: 145000,
+                  },
+                ],
+              }),
+              { status: 200, headers: { 'content-type': 'application/json' } },
+            ),
+          );
+        }
+        return Promise.resolve(new Response(JSON.stringify({ data: [] }), { status: 200 }));
+      });
+
+      const svc1 = new SpotifyService(env, badPreviewFetch);
+      const unverified = await svc1.enrichMusicPreview({
+        provider: 'spotify',
+        trackId: '4uLU6hMCjMI75M1A2tKUQC',
+        title: 'Animal',
+        artist: 'Dandelion',
+        durationSeconds: 208,
+      });
+      expect(unverified.previewUrl).toBeUndefined();
+
+      // Case 2: Spotify official embed provides exact p.scdn.co preview -> MUST prefer exact Spotify track audio!
+      const embedFetch = vi.fn<typeof fetch>((input) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.startsWith('https://open.spotify.com/embed/track/')) {
+          return Promise.resolve(
+            new Response(
+              '{"audioPreview":{"url":"https://p.scdn.co/mp3-preview/exacttrack123456"}}',
+              { status: 200 },
+            ),
+          );
+        }
+        return Promise.resolve(new Response('{}', { status: 404 }));
+      });
+
+      const svc2 = new SpotifyService(env, embedFetch);
+      const exactSpotify = await svc2.enrichMusicPreview({
+        provider: 'spotify',
+        trackId: '4uLU6hMCjMI75M1A2tKUQC',
+        title: 'Animal',
+        artist: 'Dandelion',
+        durationSeconds: 208,
+      });
+      expect(exactSpotify.previewUrl).toBe('https://p.scdn.co/mp3-preview/exacttrack123456');
+
+      // Case 3: useOfficialEmbedOnly strips/skips external preview
+      const officialOnly = await svc2.enrichMusicPreview({
+        provider: 'spotify',
+        trackId: '4uLU6hMCjMI75M1A2tKUQC',
+        title: 'Animal',
+        artist: 'Dandelion',
+        useOfficialEmbedOnly: true,
+        previewUrl: 'https://audio-ssl.itunes.apple.com/old.m4a',
+      });
+      expect(officialOnly.previewUrl).toBeUndefined();
+    });
   });
 });

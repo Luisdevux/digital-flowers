@@ -131,6 +131,7 @@ export const GiftMusicSchema = z
     artist: safeShortTextSchema(160),
     albumArtUrl: safeHttpsUrlSchema.optional(),
     previewUrl: safeHttpsUrlSchema.optional(),
+    useOfficialEmbedOnly: z.boolean().optional(),
     durationSeconds: z.number().int().min(1).max(3600).optional(),
     startAtSeconds: z.number().int().min(0).max(3600).optional(),
     clipEndSeconds: z.number().int().min(1).max(3600).optional(),

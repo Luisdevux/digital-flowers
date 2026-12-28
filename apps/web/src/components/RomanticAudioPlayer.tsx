@@ -32,7 +32,10 @@ export function RomanticAudioPlayer({
   const [audioFailed, setAudioFailed] = useState(false);
 
   const hasDirectPreview =
-    typeof music.previewUrl === 'string' && music.previewUrl.startsWith('https://') && !audioFailed;
+    music.useOfficialEmbedOnly !== true &&
+    typeof music.previewUrl === 'string' &&
+    music.previewUrl.startsWith('https://') &&
+    !audioFailed;
 
   const getClipBounds = useCallback(
     (mediaDuration: number): { start: number; end: number } => {

@@ -31,7 +31,12 @@ export function MusicSnippetPicker({ music, onChange }: MusicSnippetPickerProps)
   const [playheadSec, setPlayheadSec] = useState(0);
   const [previewDuration, setPreviewDuration] = useState(30);
 
-  const hasPreview = typeof music.previewUrl === 'string' && music.previewUrl.startsWith('https://');
+  const hasPreview =
+    music.useOfficialEmbedOnly !== true &&
+    typeof music.previewUrl === 'string' &&
+    music.previewUrl.startsWith('https://');
+  const isOfficialSpotifyAudio =
+    hasPreview && (music.previewUrl?.startsWith('https://p.scdn.co/') ?? false);
   const maxSpan = hasPreview ? Math.max(10, Math.round(previewDuration)) : Math.min(360, music.durationSeconds ?? 240);
   const startSec = Math.max(0, Math.min(maxSpan - 1, music.startAtSeconds ?? 0));
   const endSec = Math.max(
@@ -139,11 +144,12 @@ export function MusicSnippetPicker({ music, onChange }: MusicSnippetPickerProps)
         </div>
         {hasPreview ? (
           <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 font-mono text-[9px] text-emerald-300">
-            <CheckCircle2 className="h-2.5 w-2.5" /> Autoplay garantido
+            <CheckCircle2 className="h-2.5 w-2.5" />{' '}
+            {isOfficialSpotifyAudio ? 'Áudio oficial · Autoplay' : 'Áudio verificado · Autoplay'}
           </span>
         ) : (
           <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-mono text-[9px] text-amber-200">
-            Embed Spotify
+            Player oficial Spotify
           </span>
         )}
       </div>
